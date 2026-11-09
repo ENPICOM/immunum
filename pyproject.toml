@@ -103,6 +103,10 @@ project-excludes = [
     "scripts/*",
     "tests/*.py",
     "benches/*.py",
+    # As benches/, they import packages the project doesn't install, here DuckDB, which would
+    # resolve to duckdb/ instead
+    "duckdb/bench/*.py",
+    "duckdb/extension-ci-tools/**/*",
 ]
 
 [tool.uv.sources]
@@ -136,6 +140,10 @@ groups = ["polars", "dev"]
 [tool.ty.src]
 include = ["immunum"]
 exclude = ["tests", "benches"]
+
+[tool.ruff]
+# DuckDB's extension build tools, a submodule
+extend-exclude = ["duckdb/extension-ci-tools"]
 
 [tool.ruff.format]
 docstring-code-format = true

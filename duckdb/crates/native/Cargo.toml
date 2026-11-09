@@ -1,0 +1,18 @@
+[package]
+name = "immunum_duckdb"
+description = "The immunum DuckDB extension: a loadable library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# Not `immunum`, which would collide with the immunum crate's own library; the Makefile renames
+# the build output to `immunum.duckdb_extension`.
+name = "immunum_duckdb"
+crate-type = ["cdylib"]
+
+[dependencies]
+duckdb-neo.workspace = true
+immunum_duckdb_core.workspace = true

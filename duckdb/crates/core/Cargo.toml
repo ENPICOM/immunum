@@ -1,0 +1,12 @@
+[package]
+name = "immunum_duckdb_core"
+description = "The SQL functions of the immunum DuckDB extension"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+duckdb-neo.workspace = true
+immunum.workspace = true
