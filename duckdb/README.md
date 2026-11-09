@@ -110,6 +110,9 @@ use, for correctness and speed. From the repository root, with the Python packag
 uv run --with duckdb==2.0.0 --with pyarrow python duckdb/bench/bench.py
 ```
 
+[`bench/sizes.py`](bench/sizes.py) times the extension against the Python API and the Polars
+plugin by input size, for one or more immunum builds; its docstring shows how.
+
 ### Correctness
 
 - **Accuracy**: numbering each of the 19 fixtures in `fixtures/validation` with its own chain and
@@ -121,19 +124,89 @@ uv run --with duckdb==2.0.0 --with pyarrow python duckdb/bench/bench.py
 
 ### Speed
 
-On `fixtures/SRR_HKL_10k.fasta` (IGH, IGK and IGL; IMGT; `min_confidence` 0), a first, informal
-measurement on a 10-core M-series Mac:
+On a 48-core AWS Graviton3 (Neoverse V1, 92 GB, Ubuntu 26.04), with DuckDB 2.0.0 and Polars
+2.1.0, and the immunum of this branch's base, which aligns against every chain in one SIMD pass.
 
-| | Threads | Time |
-|---|---:|---:|
-| `benches/speed_benchmark.rs` (criterion) | 1 | 2.61 s |
-| DuckDB extension | 1 | 2.64 s |
-| DuckDB extension | 10 | 0.44 s |
-| Polars plugin | 10 | 0.37 to 0.46 s |
+**By input size** ([`bench/sizes.py`](bench/sizes.py)): heavy chains sampled from
+`fixtures/validation/ab_H_imgt.csv`, as `benches/bench_comparison.py` times them, IMGT and
+`min_confidence` 0, best of 7 rounds, in ms. Native is the Python API, one call per sequence, on
+one thread, timed to 100,000 sequences; DuckDB and Polars use all 48. Polars runs out of the 92 GB
+at 10,000,000 sequences, as it holds the whole result; DuckDB numbers them at a peak of 21 GB.
 
-Numbering dominates, so on one thread the extension runs at the library's own speed, and on all
-of them about as fast as the Polars plugin. The full comparison across the inputs of
-`benches/bench_polars.py` is what `bench.py` prints.
+**`IGH`**
+
+| Sequences | DuckDB | Polars | Native | DuckDB / Polars |
+|---:|---:|---:|---:|---:|
+| 10 | 2.65 | 0.46 | 1.10 | 5.79x |
+| 100 | 9.93 | 0.99 | 11.0 | 10.03x |
+| 1,000 | 33.1 | 4.67 | 110 | 7.09x |
+| 10,000 | 274 | 42.3 | 1,100 | 6.47x |
+| 100,000 | 2,667 | 416 | 10,991 | 6.41x |
+| 1,000,000 | 5,604 | 5,219 | NA | 1.07x |
+| 10,000,000 | 25,952 | NA | NA | NA |
+
+**`IGH, IGK, IGL`**
+
+| Sequences | DuckDB | Polars | Native | DuckDB / Polars |
+|---:|---:|---:|---:|---:|
+| 10 | 3.22 | 0.49 | 1.33 | 6.62x |
+| 100 | 11.8 | 1.02 | 13.4 | 11.59x |
+| 1,000 | 34.6 | 5.42 | 134 | 6.39x |
+| 10,000 | 280 | 48.1 | 1,341 | 5.83x |
+| 100,000 | 2,690 | 584 | 13,413 | 4.60x |
+| 1,000,000 | 6,348 | 5,724 | NA | 1.11x |
+| 10,000,000 | 32,344 | NA | NA | NA |
+
+**All seven chains**
+
+| Sequences | DuckDB | Polars | Native | DuckDB / Polars |
+|---:|---:|---:|---:|---:|
+| 10 | 5.28 | 0.69 | 2.71 | 7.66x |
+| 100 | 20.9 | 1.57 | 27.1 | 13.30x |
+| 1,000 | 43.7 | 8.75 | 273 | 5.00x |
+| 10,000 | 305 | 76.3 | 2,731 | 4.00x |
+| 100,000 | 2,999 | 807 | 27,282 | 3.72x |
+| 1,000,000 | 10,844 | 8,543 | NA | 1.27x |
+| 10,000,000 | 60,456 | NA | NA | NA |
+
+**`fixtures/SRR_HKL_10k.fasta`** (IGH, IGK and IGL; IMGT; `min_confidence` 0), as
+`benches/speed_benchmark.rs` times it, best of 5:
+
+| | Threads | Time | Sequences/s |
+|---|---:|---:|---:|
+| DuckDB extension | 1 | 1.29 s | 7,751 |
+| DuckDB extension | 48 | 0.26 s | 38,088 |
+| Polars plugin | 48 | 0.046 s | 219,429 |
+
+**The inputs of `benches/bench_polars.py`**, with the default `min_confidence`, best of 5 runs
+(3 for the 10k sample):
+
+| Input | Rows | DuckDB | Polars | DuckDB / Polars |
+|---|---:|---:|---:|---:|
+| ab_H_imgt | 2,452 | 78 ms | 9 ms | 8.29x |
+| ab_K_imgt | 1,485 | 41 ms | 5 ms | 7.45x |
+| ab_L_imgt | 371 | 16 ms | 2 ms | 7.33x |
+| ab_H_kabat | 2,452 | 75 ms | 9 ms | 8.08x |
+| ab_K_kabat | 1,485 | 39 ms | 5 ms | 7.22x |
+| ab_L_kabat | 371 | 15 ms | 2 ms | 7.11x |
+| tcr_A_imgt | 865 | 25 ms | 3 ms | 7.72x |
+| tcr_B_imgt | 934 | 27 ms | 3 ms | 7.82x |
+| tcr_G_imgt | 25 | 5 ms | 1 ms | 6.53x |
+| tcr_D_imgt | 23 | 4 ms | 1 ms | 6.61x |
+| 10k sample, IGH | 10,000 | 157 ms | 26 ms | 5.99x |
+| 10k sample, IGH/IGK/IGL | 10,000 | 219 ms | 33 ms | 6.67x |
+| 10k sample, TRA/TRB/TRG/TRD | 10,000 | 84 ms | 29 ms | 2.91x |
+| 10k sample, all chains | 10,000 | 283 ms | 63 ms | 4.50x |
+
+On 48 threads the extension is 4 to 13 times slower than the Polars plugin up to 100,000
+sequences, 1.1 to 1.3 times at a million, and the only one of the two to number ten million. It
+gains 4.9 times from 48 threads over one on `SRR_HKL_10k`, and numbering is no longer what limits
+it. Not yet profiled; the likely causes, in `parallel.rs`: a chunk of 2,048 rows is split into
+blocks of 64, so no more than 32 of the 48 threads number it; each chunk's output is written on
+one thread while the others wait; and below DuckDB's row group size (about 122,880 rows) the
+chunks run one after another. The smallest inputs also take a few ms however few their rows,
+which looks like a fixed cost per query (planning, the `CREATE TABLE AS` the benchmarks write to,
+building the annotator at bind).
 
 ## Layout
 
