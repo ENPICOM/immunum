@@ -1,0 +1,14 @@
+src/alignment.rs
+  h_acea35c6bbea0b 74-75,89,367-690,923-982
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c39c97fc7ef35e60032327f2594b4ea5958d4d99",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
