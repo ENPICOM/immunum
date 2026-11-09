@@ -1,0 +1,137 @@
+# name: test/sql/docs_examples.test
+# description: the examples of docs/usage/polars.md and docs/usage/errors.md in SQL, with their documented output
+# group: [immunum]
+
+require immunum
+
+statement ok
+CREATE TABLE df AS
+WITH v(heavy, kappa) AS (VALUES (
+    'QVQLVQSGAEVKRPGSSVTVSCKASGGSFSTYALSWVRQAPGRGLEWMGGVIPLLTITNYAPRFQGRITITADRSTSTAYLELNSLRPEDTAVYYCAREGTTGKPIGAFAHWGQGTLVTVSS',
+    'DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK'))
+SELECT 'heavy' AS id, heavy AS sequence FROM v
+UNION ALL SELECT 'kappa', kappa FROM v
+UNION ALL SELECT 'scfv', heavy || 'GGGGSGGGGSGGGGS' || kappa FROM v;
+
+# One column per region; immunum_segment takes the best-scoring domain, here the scFv's kappa domain
+query TTTTT
+SELECT id, s.cdr1, s.cdr2, s.cdr3, s.error_kind
+FROM (SELECT id, immunum_segment(sequence, ['ig'], 'imgt') AS s FROM df)
+ORDER BY id;
+----
+heavy	GGSFSTYA	VIPLLTIT	AREGTTGKPIGAFAH	NULL
+kappa	QDVNTA	SAS	QQHYTTPPT	NULL
+scfv	QDVNTA	SAS	QQHYTTPPT	NULL
+
+# One row per numbered residue: unnest the numbering list
+query TTTT
+SELECT id, chain, r.position, r.residue
+FROM (
+    SELECT id, n.chain, unnest(n.numbering) AS r
+    FROM (SELECT id, immunum_number(sequence, ['ig'], 'imgt') AS n FROM df WHERE id = 'heavy')
+)
+WHERE r.position IN ('110', '111', '111A', '112A', '112');
+----
+heavy	H	110	T
+heavy	H	111	G
+heavy	H	111A	K
+heavy	H	112A	P
+heavy	H	112	I
+
+# Every domain, one row each; the linker is the kappa domain's prefix
+query TTT
+SELECT id, d.prefix, d.cdr3
+FROM (SELECT id, unnest(immunum_segment_domains(sequence, ['ig'], 'imgt')) AS d FROM df ORDER BY id);
+----
+heavy	(empty)	AREGTTGKPIGAFAH
+kappa	(empty)	QQHYTTPPT
+scfv	(empty)	AREGTTGKPIGAFAH
+scfv	GGGGSGGGGSGGGGS	QQHYTTPPT
+
+# Errors: a bad chain name fails when the query is bound
+statement error
+SELECT immunum_number('AAAA', ['IGX'], 'imgt');
+----
+Invalid Input Error: immunum_number: unknown chain 'IGX'
+
+# A sequence that can't be numbered sets error_kind; a NULL sequence gives NULL throughout
+query TTT
+SELECT n.chain IS NOT NULL AS succeeded, n.error_kind IS NOT NULL AS failed, n.error_kind
+FROM (
+    SELECT i, immunum_number(sequence, ['ig'], 'imgt') AS n
+    FROM (VALUES
+        (1, 'QVQLVQSGAEVKRPGSSVTVSCKASGGSFSTYALSWVRQAPGRGLEWMGGVIPLLTITNYAPRFQGRITITADRSTSTAYLELNSLRPEDTAVYYCAREGTTGKPIGAFAHWGQGTLVTVSS'),
+        (2, 'AAAA'), (3, repeat('A', 40)), (4, NULL)) t(i, sequence)
+)
+ORDER BY i;
+----
+true	false	NULL
+false	true	invalid_sequence
+false	true	low_confidence
+false	false	NULL
+
+# Paired heavy and light chains, as the parquet examples read them
+statement ok
+CREATE TABLE pairs AS
+SELECT h.sequence AS sequence_alignment_aa_heavy, k.sequence AS sequence_alignment_aa_light
+FROM df h, df k WHERE h.id = 'heavy' AND k.id = 'kappa';
+
+# Unique CDR3 light/heavy pairs
+query TT
+SELECT DISTINCT h.cdr3 AS cdr3_heavy, l.cdr3 AS cdr3_light
+FROM (
+    SELECT immunum_segment(sequence_alignment_aa_heavy, ['IGH'], 'IMGT') AS h,
+           immunum_segment(sequence_alignment_aa_light, ['IGL', 'IGK'], 'IMGT') AS l
+    FROM pairs
+    WHERE sequence_alignment_aa_heavy IS NOT NULL AND sequence_alignment_aa_light IS NOT NULL
+);
+----
+AREGTTGKPIGAFAH	QQHYTTPPT
+
+# Framework sets as a table macro, joined between two datasets
+statement ok
+CREATE MACRO frameworks(source, n) AS TABLE
+SELECT h.fr1 AS fr1_heavy, h.fr2 AS fr2_heavy, h.fr3 AS fr3_heavy,
+       l.fr1 AS fr1_light, l.fr2 AS fr2_light, l.fr3 AS fr3_light
+FROM (
+    SELECT immunum_segment(sequence_alignment_aa_heavy, ['IGH'], 'IMGT') AS h,
+           immunum_segment(sequence_alignment_aa_light, ['IGK', 'IGL'], 'IMGT') AS l
+    FROM query_table(source)
+    LIMIT n
+);
+
+query TTI
+SELECT fr1_heavy, fr1_light, count(*) AS count
+FROM frameworks('pairs', 10000)
+JOIN frameworks('pairs', 10000) USING (fr1_heavy, fr2_heavy, fr3_heavy, fr1_light, fr2_light, fr3_light)
+GROUP BY ALL;
+----
+QVQLVQSGAEVKRPGSSVTVSCKAS	DIQMTQSPSSLSASVGDRVTITCRAS	1
+
+# A FASTA file splits into records on '>': the name line, then the sequence over any number of lines
+query TT
+SELECT name, immunum_segment(sequence, ['IGH', 'IGK', 'IGL'], 'IMGT').cdr3
+FROM (
+    SELECT split_part(split_part(record, chr(10), 1), ' ', 1) AS name,
+           regexp_replace(substr(record, strpos(record, chr(10)) + 1), '\s', '', 'g') AS sequence
+    FROM (SELECT unnest(string_split(
+        '>heavy first' || chr(10) || 'QVQLVQSGAEVKRPGSSVTVSCKASGGSFSTYALSWVRQAPGRGLEWMGG' || chr(10)
+        || 'VIPLLTITNYAPRFQGRITITADRSTSTAYLELNSLRPEDTAVYYCAREGTTGKPIGAFAHWGQGTLVTVSS' || chr(10)
+        || '>kappa' || chr(10)
+        || 'DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK' || chr(10),
+        '>')) AS record)
+    WHERE record <> ''
+);
+----
+heavy	AREGTTGKPIGAFAH
+kappa	QQHYTTPPT
+
+# The nearest CDR3 of another set, by Levenshtein distance
+query TIT
+WITH a AS (SELECT immunum_segment(sequence, ['ig'], 'IMGT').cdr3 AS cdr3_a FROM df WHERE id = 'heavy'),
+     b AS (SELECT DISTINCT immunum_segment(sequence, ['ig'], 'IMGT').cdr3 AS cdr3_b FROM df)
+SELECT cdr3_a, min(levenshtein(cdr3_a, cdr3_b)) AS min_dist, arg_min(cdr3_b, levenshtein(cdr3_a, cdr3_b))
+FROM a CROSS JOIN b
+GROUP BY cdr3_a;
+----
+AREGTTGKPIGAFAH	0	AREGTTGKPIGAFAH

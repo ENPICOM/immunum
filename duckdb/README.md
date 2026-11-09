@@ -97,8 +97,16 @@ con.execute("LOAD '/path/to/immunum.duckdb_extension'")
 
 ```shell
 make test_debug     # or test_release: the SQLLogicTests in test/sql
-cargo test          # the Rust unit tests
+cargo test --workspace  # the Rust unit tests
 ```
+
+The SQLLogicTests cover the functions (`immunum.test`), the SQL versions of the Polars examples in
+`docs/usage` with their documented output (`docs_examples.test`), and a chunk numbered on one
+thread against one numbered on eight (`threads.test`).
+
+From the repository root, `task test-duckdb` runs what CI's `duckdb` job does: formatting, Clippy,
+the Rust and SQL tests on a release build, and `bench/bench.py`'s checks against
+`BENCHMARKS.toml` and the Polars plugin, with the Python package built in release.
 
 ## Benchmarks
 

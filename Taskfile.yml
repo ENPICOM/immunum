@@ -103,6 +103,25 @@ tasks:
         cmds:
             - node --test tests/test_wasm.mjs
 
+    test-duckdb:
+        desc: "Lint and test the DuckDB extension in duckdb/, and check it against the fixtures and the Polars plugin"
+        # Its own Cargo workspace, whose root holds no package, so cargo runs from there
+        dir: duckdb
+        deps:
+            # The check against the Polars plugin numbers 350,000 rows, so in release
+            - task: build-ci
+              vars: { PROFILE: "release" }
+        cmds:
+            - cargo fmt --check
+            # --workspace: the default members are only the loadable library, not the functions
+            - cargo clippy --workspace --all-targets -- -D warnings
+            - cargo test --workspace
+            - make configure release
+            # The template skips its tests on linux_amd64, for a test-runner wheel problem of
+            # older DuckDB releases; run them everywhere
+            - make test_release SKIP_TESTS=0
+            - uv run --no-sync --with duckdb==2.0.0 --with pyarrow python bench/bench.py --skip-speed
+
     test:
         aliases: [t]
         vars:
