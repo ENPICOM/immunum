@@ -1,30 +1,32 @@
-"""Speed by input size: 100 to 1,000,000 antibody heavy chains, immunum builds and engines side by side.
+"""Speed by input size: the DuckDB extension, the Python API and the Polars plugin, 100 to 1M sequences.
 
 The sequences are those `benches/bench_comparison.py` times: `fixtures/validation/ab_H_imgt.csv`,
-sampled with replacement to each size (one sample per size, seed 42, shared by every engine and
-attempt). Each engine numbers them with IMGT and min_confidence 0, as there, with the chains `IGH`
-and `IGH, IGK, IGL`, as numbering costs more the more chains it searches. The time is the best of
-`--attempts` runs, after a warm-up run on 100 sequences.
+sampled with replacement to each size (one sample per size, seed 42, shared by every tool and
+attempt). Each tool numbers them with IMGT and min_confidence 0, as there, with each of
+`--chains`: by default `IGH`, `IGH, IGK, IGL` and all seven chains, as numbering costs more the
+more chains it searches. Every attempt follows a warm-up run on 100 sequences, and
+the report gives the best of them.
 
-Engines:
-  native  the Python API, `Annotator.number` once per sequence, on one thread
-  polars  the Polars plugin, `immunum.polars.number`, on every thread
-  duckdb  the DuckDB extension at `--extension`, `immunum_number`, on every thread
+Tools, named as in `bench_comparison.py`:
+  immunum_singlethreaded  the Python API, `Annotator.number` once per sequence, on one thread
+  immunum_multithreaded   the Polars plugin, `immunum.polars.number`, on every thread
+  immunum_duckdb          the DuckDB extension at `--extension`, `immunum_number`, on every thread
 
-An environment holds one immunum build, so run once per build, appending to one results file,
-then print the table:
+The results file is a CSV of one row per attempt (`build, tool, chains, sample_size, round,
+time_s`), appended to, so builds can be compared: an environment holds one immunum build, so run
+once per build with its own `--build`, then print the tables. `task benchmark-duckdb-speed` runs
+the current build into resources/benchmark_results/results_duckdb_speed.csv.
 
-    venv-old/bin/python duckdb/bench/sizes.py run --label old --engines native,polars --out r.jsonl
-    venv-new/bin/python duckdb/bench/sizes.py run --label new --engines native,polars,duckdb \\
-        --extension duckdb/build/release/immunum.duckdb_extension --out r.jsonl
-    python duckdb/bench/sizes.py report r.jsonl
+    venv-old/bin/python duckdb/bench/sizes.py run --build old --out r.csv
+    venv-new/bin/python duckdb/bench/sizes.py run --build new \\
+        --extension duckdb/build/release/immunum.duckdb_extension --out r.csv
+    python duckdb/bench/sizes.py report r.csv
 """
 
 from __future__ import annotations
 
 import argparse
-import json
-import os
+import csv
 import time
 from collections import defaultdict
 from collections.abc import Callable
@@ -33,18 +35,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures" / "validation" / "ab_H_imgt.csv"
 SIZES = [100, 1_000, 10_000, 100_000, 1_000_000]
-CHAIN_SETS = ["IGH", "IGH,IGK,IGL"]
 ALL_CHAINS = "IGH,IGK,IGL,TRA,TRB,TRG,TRD"
+CHAIN_SETS = ["IGH", "IGH,IGK,IGL", ALL_CHAINS]
 SCHEME = "IMGT"
 MIN_CONFIDENCE = 0.0
 WARM_UP = 100
+COLUMNS = ["build", "tool", "chains", "sample_size", "round", "time_s"]
+
+# A tool takes the samples by size and the chains, prepares its input outside the timing, and
+# returns what numbers the sample of a size. It may carry a `reset`, run before each attempt and
+# outside the timing.
+Tool = Callable[[dict[int, list[str]], list[str]], Callable[[int], object]]
 
 
-# Each engine takes the samples by size and the chains, prepares its input outside the timing, and
-# returns what numbers the sample of a size.
-
-
-def native(samples, chains):
+def singlethreaded(samples, chains):
     from immunum import Annotator
 
     annotator = Annotator(chains, SCHEME, MIN_CONFIDENCE)
@@ -59,7 +63,7 @@ def native(samples, chains):
     return run
 
 
-def polars_engine(samples, chains):
+def multithreaded(samples, chains):
     import polars as pl
 
     import immunum.polars as imp
@@ -74,11 +78,11 @@ def polars_engine(samples, chains):
     return lambda size: frames[size].select(expr.alias("n"))
 
 
-def duckdb_engine(extension: Path):
+def in_duckdb(extension: Path) -> Tool:
     import duckdb
 
     def make(samples, chains):
-        con = duckdb.connect(config={"allow_unsigned_extensions": "true"})
+        con = duckdb.connect(config={"allow_unsigned_extensions": True})
         con.execute(f"LOAD '{extension}'")
         for size, sequences in samples.items():
             con.execute(
@@ -100,76 +104,78 @@ def duckdb_engine(extension: Path):
 def run(args) -> None:
     import polars as pl
 
-    import immunum
-
-    # Each takes the samples and the chains, and returns what numbers the sample of a size
-    engines: dict[
-        str, Callable[[dict[int, list[str]], list[str]], Callable[[int], object]]
-    ] = {
-        "native": native,
-        "polars": polars_engine,
+    tools: dict[str, Tool] = {
+        "immunum_multithreaded": multithreaded,
+        "immunum_singlethreaded": singlethreaded,
     }
     if args.extension:
-        engines["duckdb"] = duckdb_engine(Path(args.extension).resolve())
+        tools = {"immunum_duckdb": in_duckdb(Path(args.extension).resolve()), **tools}
+    selected = args.tools or list(tools)
     full = pl.read_csv(FIXTURE, columns=["sequence"])
     samples = {
         size: full.sample(n=size, with_replacement=True, seed=42)["sequence"].to_list()
         for size in [WARM_UP, *args.sizes]
     }
-    with open(args.out, "a") as out:
-        for engine in args.engines.split(","):
+    out = Path(args.out)
+    new_file = not out.exists() or out.stat().st_size == 0
+    with out.open("a", newline="") as file:
+        writer = csv.writer(file, lineterminator="\n")
+        if new_file:
+            writer.writerow(COLUMNS)
+        for tool in selected:
             for chains in (chain_set.split(",") for chain_set in args.chains):
-                runner = engines[engine](samples, chains)
+                runner = tools[tool](samples, chains)
+                reset = getattr(runner, "reset", lambda: None)
                 runner(WARM_UP)
-                getattr(runner, "reset", lambda: None)()
                 for size in args.sizes:
                     times = []
-                    for _ in range(args.attempts):
-                        getattr(runner, "reset", lambda: None)()
+                    for attempt in range(args.attempts):
+                        reset()
                         started = time.perf_counter()
                         runner(size)
                         times.append(time.perf_counter() - started)
-                    record = {
-                        "label": args.label,
-                        "engine": engine,
-                        "chains": ",".join(chains),
-                        "size": size,
-                        "times": times,
-                        "immunum": immunum.__file__,
-                        "cpus": os.cpu_count(),
-                    }
-                    out.write(json.dumps(record) + "\n")
-                    out.flush()
+                        writer.writerow(
+                            [
+                                args.build,
+                                tool,
+                                ",".join(chains),
+                                size,
+                                attempt,
+                                times[-1],
+                            ]
+                        )
+                    file.flush()
                     print(
-                        f"{args.label:>4} {engine:>6} {record['chains']:>11} {size:>7,}: "
-                        f"min {min(times):.4f}s",
+                        f"{args.build} {tool:>22} {','.join(chains):>27} {size:>9,}: "
+                        f"best {min(times):.4f}s",
                         flush=True,
                     )
+                reset()
 
 
 def report(args) -> None:
-    records = [json.loads(line) for line in Path(args.results).read_text().splitlines()]
-    columns = list(dict.fromkeys((r["label"], r["engine"]) for r in records))
-    best = defaultdict(dict)
-    for r in records:
-        best[(r["chains"], r["size"])][(r["label"], r["engine"])] = min(r["times"])
-    for chains in dict.fromkeys(r["chains"] for r in records):
-        print(
-            f"\nChains {chains}: best of {len(records[0]['times'])} attempts, ms "
-            f"(sequences/s in brackets)\n"
-        )
-        print(
-            "| Sequences | "
-            + " | ".join(f"{engine} ({label})" for label, engine in columns)
-            + " |"
-        )
+    with open(args.results, newline="") as file:
+        rows = list(csv.DictReader(file))
+    columns = list(dict.fromkeys((r["build"], r["tool"]) for r in rows))
+    attempts = defaultdict(list)
+    for r in rows:
+        key = (r["chains"], int(r["sample_size"]), (r["build"], r["tool"]))
+        attempts[key].append(float(r["time_s"]))
+    builds = {build for build, _ in columns}
+    for chains in dict.fromkeys(r["chains"] for r in rows):
+        print(f"\nChains {chains}: the best attempt, in ms (sequences/s in brackets)\n")
+        names = [
+            tool if len(builds) == 1 else f"{tool} ({build})" for build, tool in columns
+        ]
+        print("| Sequences | " + " | ".join(names) + " |")
         print("|---:|" + "---:|" * len(columns))
-        for size in sorted({r["size"] for r in records}):
+        for size in sorted({int(r["sample_size"]) for r in rows}):
             cells = []
             for column in columns:
-                t = best[(chains, size)].get(column)
+                times = attempts.get((chains, size, column))
+                best = min(times) if times else None
                 cells.append(
-                    "" if t is None else f"{t * 1000:,.1f} ({size / t:,.0f}/s)"
+                    "" if best is None else f"{best * 1000:,.1f} ({size / best:,.0f}/s)"
                 )
             print(f"| {size:,} | " + " | ".join(cells) + " |")
 
@@ -180,22 +186,26 @@ def main() -> None:
     )
     commands = parser.add_subparsers(required=True)
     run_parser = commands.add_parser(
-        "run", help="time the engines of this environment's build"
+        "run", help="time the tools of this environment's build"
     )
     run_parser.add_argument(
-        "--label", required=True, help="the build's name in the table, e.g. old"
+        "--build", default="current", help="the build's name in the results, e.g. old"
     )
-    run_parser.add_argument("--engines", default="native,polars")
+    run_parser.add_argument(
+        "--tools",
+        nargs="+",
+        help="the tools to time: by default all, immunum_duckdb only with --extension",
+    )
     run_parser.add_argument("--extension", help="the immunum.duckdb_extension to time")
     run_parser.add_argument("--sizes", type=int, nargs="+", default=SIZES)
-    run_parser.add_argument("--attempts", type=int, default=5)
+    run_parser.add_argument("--attempts", type=int, default=7)
     run_parser.add_argument(
         "--chains",
         nargs="+",
         default=CHAIN_SETS,
-        help=f"chain sets, comma-separated, e.g. IGH {ALL_CHAINS}",
+        help="chain sets, each comma-separated",
     )
-    run_parser.add_argument("--out", required=True, help="results file, appended to")
+    run_parser.add_argument("--out", required=True, help="results CSV, appended to")
     run_parser.set_defaults(func=run)
     report_parser = commands.add_parser("report", help="print the results as tables")
     report_parser.add_argument("results")

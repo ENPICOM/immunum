@@ -15,11 +15,16 @@ Speed:
 Run from the repository root, after `make release` in duckdb/ and with the Python package built:
 
     uv run --with duckdb==2.0.0 --with pyarrow python duckdb/bench/bench.py
+
+It exits with 1 when a correctness check fails. `--output` writes the correctness checks to a CSV,
+a row per fixture and per comparison; `task benchmark-duckdb-correctness` writes
+resources/benchmark_results/results_duckdb_correctness.csv.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 import statistics
 import time
@@ -35,6 +40,24 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "fixtures" / "validation"
 SRR = ROOT / "fixtures" / "SRR_HKL_10k.fasta"
 EXTENSION = ROOT / "duckdb" / "build" / "release" / "immunum.duckdb_extension"
+
+# The columns of the correctness CSV; each check fills its own
+CORRECTNESS_COLUMNS = [
+    "check",
+    "input",
+    "chains",
+    "scheme",
+    "function",
+    "min_confidence",
+    "sequences",
+    "perfect_sequences",
+    "perfect_pct",
+    "overall_accuracy",
+    "expected_perfect_pct",
+    "expected_overall_accuracy",
+    "differing",
+    "ok",
+]
 
 # As src/bin/benchmark.rs
 ACCURACY_FIXTURES = {
@@ -134,7 +157,7 @@ def load_fixture(path: Path) -> tuple[list[str], list[list[str]]]:
 # ── 1. Accuracy ──────────────────────────────────────────────────────────────
 
 
-def accuracy() -> bool:
+def accuracy(records: list[dict]) -> bool:
     print("## 1. Accuracy against the numbered fixtures (as BENCHMARKS.toml)\n")
     reference = tomllib.loads((ROOT / "BENCHMARKS.toml").read_text())
     con = connect()
@@ -182,6 +205,23 @@ def accuracy() -> bool:
                 and ref["overall_accuracy"] == accuracy_pct
             )
             all_match &= match
+            records.append(
+                {
+                    "check": "accuracy",
+                    "input": f"{prefix}_{chain}_{scheme}",
+                    "chains": CHAIN_NAMES[chain],
+                    "scheme": scheme,
+                    "function": "immunum_number",
+                    "min_confidence": 0.0,
+                    "sequences": len(sequences),
+                    "perfect_sequences": perfect,
+                    "perfect_pct": perfect_pct,
+                    "overall_accuracy": accuracy_pct,
+                    "expected_perfect_pct": ref["perfect_pct"],
+                    "expected_overall_accuracy": ref["overall_accuracy"],
+                    "ok": match,
+                }
+            )
             print(
                 f"| {scheme} | {chain} | {len(sequences)} | {perfect_pct:.2f} | {accuracy_pct:.2f} "
                 f"| {ref['perfect_pct']:.2f} / {ref['overall_accuracy']:.2f} | {'yes' if match else 'NO'} |"
@@ -196,7 +236,7 @@ def accuracy() -> bool:
 # ── 2. Agreement with the Polars plugin ──────────────────────────────────────
 
 
-def agreement() -> bool:
+def agreement(records: list[dict]) -> bool:
     print("## 2. Agreement with the Polars plugin, field for field\n")
     con = connect()
     inputs = []
@@ -229,6 +269,7 @@ def agreement() -> bool:
                     f"SELECT {sql_call(function, chains, scheme, min_confidence)} AS r FROM s"
                 ).pl()
                 equal = ours.schema == theirs.schema and ours.equals(theirs)
+                bad = 0
                 if not equal:
                     all_equal = False
                     bad = (
@@ -239,6 +280,20 @@ def agreement() -> bool:
                         .height
                     )
                     differing += bad
+                records.append(
+                    {
+                        "check": "agreement",
+                        "input": name,
+                        "chains": ",".join(chains),
+                        "scheme": scheme,
+                        "function": function,
+                        "min_confidence": min_confidence,
+                        "sequences": len(sequences),
+                        "differing": bad,
+                        "ok": equal,
+                    }
+                )
+                if not equal:
                     print(
                         f"- DIFFERS: {name} {function} min_confidence={min_confidence}: {bad} rows"
                     )
@@ -336,6 +391,9 @@ def main() -> None:
     )
     parser.add_argument("--skip-speed", action="store_true")
     parser.add_argument("--skip-correctness", action="store_true")
+    parser.add_argument(
+        "--output", type=Path, help="write the correctness checks to this CSV"
+    )
     args = parser.parse_args()
 
     print(
@@ -343,8 +401,15 @@ def main() -> None:
     )
     ok = True
     if not args.skip_correctness:
-        ok &= accuracy()
-        ok &= agreement()
+        records: list[dict] = []
+        ok &= accuracy(records)
+        ok &= agreement(records)
+        if args.output:
+            with args.output.open("w", newline="") as file:
+                writer = csv.DictWriter(file, CORRECTNESS_COLUMNS, lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(records)
+            print(f"Wrote {len(records)} checks to {args.output}")
     if not args.skip_speed:
         speed_srr(rounds=5)
         speed_polars_suite(fixture_rounds=5, sample_rounds=3)

@@ -110,16 +110,30 @@ the Rust and SQL tests on a release build, and `bench/bench.py`'s checks against
 
 ## Benchmarks
 
-[`bench/bench.py`](bench/bench.py) checks the extension on the sequences immunum's own benchmarks
-use, for correctness and speed. From the repository root, with the Python package built
-(`task build`) and after `make release` here:
+Two of the repository's benchmarks are the extension's, run from the repository root; each builds
+the Python package and the extension in release first:
+
+```shell
+task benchmark-duckdb-correctness  # results in resources/benchmark_results/results_duckdb_correctness.csv
+task benchmark-duckdb-speed        # results in resources/benchmark_results/results_duckdb_speed.csv
+```
+
+- **Correctness** ([`bench/bench.py`](bench/bench.py) `--skip-speed`): the extension's accuracy
+  on each of the 19 numbered fixtures must match `BENCHMARKS.toml`, and its four functions must
+  give what the Polars plugin gives, field for field, on every fixture and
+  `fixtures/SRR_HKL_10k.fasta`. It fails otherwise; the CSV holds a row per fixture and per
+  comparison.
+- **Speed** ([`bench/sizes.py`](bench/sizes.py)): the extension, the Polars plugin and the Python
+  API, from 100 to 1,000,000 sequences, 7 rounds, with `IGH`, `IGH, IGK, IGL` and every chain.
+  The CSV holds a row per round, in the format of `results_speed.csv`, and the task prints the
+  tables. `sizes.py` also compares builds; its docstring shows how.
+
+`task benchmark` runs both after the others. `bench/bench.py` without `--skip-speed` also times
+`fixtures/SRR_HKL_10k.fasta` and the inputs of `benches/bench_polars.py`:
 
 ```shell
 uv run --with duckdb==2.0.0 --with pyarrow python duckdb/bench/bench.py
 ```
-
-[`bench/sizes.py`](bench/sizes.py) times the extension against the Python API and the Polars
-plugin by input size, for one or more immunum builds; its docstring shows how.
 
 ### Correctness
 
@@ -135,7 +149,9 @@ plugin by input size, for one or more immunum builds; its docstring shows how.
 On a 48-core AWS Graviton3 (Neoverse V1, 92 GB, Ubuntu 26.04), with DuckDB 2.0.0 and Polars
 2.1.0, and the immunum of this branch's base, which aligns against every chain in one SIMD pass.
 
-**By input size** ([`bench/sizes.py`](bench/sizes.py)): heavy chains sampled from
+**By input size** ([`bench/sizes.py`](bench/sizes.py), as `task benchmark-duckdb-speed` runs it but
+from 10 to 10,000,000 sequences; the rounds are in
+`resources/benchmark_results/results_duckdb_speed.csv`): heavy chains sampled from
 `fixtures/validation/ab_H_imgt.csv`, as `benches/bench_comparison.py` times them, IMGT and
 `min_confidence` 0, best of 7 rounds, in ms. Native is the Python API, one call per sequence, on
 one thread, timed to 100,000 sequences; DuckDB and Polars use all 48. Polars runs out of the 92 GB
