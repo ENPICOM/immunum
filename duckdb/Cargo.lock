@@ -232,6 +232,7 @@ dependencies = [
 name = "immunum_duckdb_core"
 version = "2.1.0"
 dependencies = [
+ "duckdb-loadable-macros",
  "duckdb-neo",
  "immunum",
 ]

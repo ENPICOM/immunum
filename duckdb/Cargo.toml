@@ -13,6 +13,8 @@ repository = "https://github.com/ENPICOM/immunum"
 
 [workspace.dependencies]
 duckdb-neo = { version = "=0.20000.1", features = ["build-extension"] }
+# The struct derives `duckdb-neo` uses, for those it doesn't re-export
+duckdb-loadable-macros = "=1.20000.1"
 # The library, without the default `cli` feature
 immunum = { path = "..", default-features = false }
 immunum_duckdb_core = { path = "crates/core" }

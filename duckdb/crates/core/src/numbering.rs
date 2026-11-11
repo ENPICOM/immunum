@@ -1,20 +1,84 @@
 //! `immunum_number` and `immunum_number_domains`.
 
-use duckdb_neo::{AsDuckDB, Result, error::Error, types::List, vector::Vector};
-use immunum::{Annotator, NumberingResult, SequenceError, per_domain};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use duckdb_loadable_macros::{AsDuckDBType, AsVectorElement, AsWritableVectorElement};
+use duckdb_neo::{Result, error::Error, types::List, vector::Vector};
+use immunum::{Annotator, NumberingResult, Position, SequenceError, per_domain};
 
 use crate::function::{AnnotatorFunction, reserve_list_field};
 
 /// One numbered residue: its position, such as `111A`, and its amino acid.
-#[derive(AsDuckDB)]
+///
+/// Both are shared strings rather than owned ones: a numbering holds some 120 residues, and
+/// allocating two strings for each, then freeing them once the chunk is written, cost more than
+/// numbering the sequences on 48 threads.
+#[derive(AsDuckDBType, AsVectorElement, AsWritableVectorElement)]
 pub(crate) struct Residue {
-    position: String,
-    residue: String,
+    position: &'static str,
+    residue: &'static str,
+}
+
+/// `text`, kept for the rest of the process, once per distinct value.
+fn intern(cache: &Mutex<HashMap<String, &'static str>>, text: String) -> &'static str {
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(&interned) = cache.get(&text) {
+        return interned;
+    }
+    let interned: &'static str = Box::leak(text.clone().into_boxed_str());
+    cache.insert(text, interned);
+    interned
+}
+
+/// `position` as text, from a table of every number with no insertion or an insertion `A` to
+/// `Z`, built once; any other insertion from a cache.
+fn position_text(position: &Position) -> &'static str {
+    const LETTERS: usize = 27;
+    static TABLE: OnceLock<Vec<&'static str>> = OnceLock::new();
+    static OTHERS: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        (0..=u8::MAX)
+            .flat_map(|number| {
+                std::iter::once(None)
+                    .chain(('A'..='Z').map(Some))
+                    .map(move |insertion| Position { number, insertion })
+            })
+            .map(|position| &*Box::leak(position.to_string().into_boxed_str()))
+            .collect()
+    });
+    let column = match position.insertion {
+        None => Some(0),
+        Some(letter @ 'A'..='Z') => Some(letter as usize - 'A' as usize + 1),
+        Some(_) => None,
+    };
+    match column {
+        Some(column) => table[position.number as usize * LETTERS + column],
+        None => intern(OTHERS.get_or_init(Default::default), position.to_string()),
+    }
+}
+
+/// `residue` as text: ASCII from a table built once, anything else from a cache.
+fn residue_text(residue: char) -> &'static str {
+    static ASCII: OnceLock<Vec<&'static str>> = OnceLock::new();
+    static OTHERS: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    if residue.is_ascii() {
+        let table = ASCII.get_or_init(|| {
+            (0..128u8)
+                .map(|byte| &*Box::leak((byte as char).to_string().into_boxed_str()))
+                .collect()
+        });
+        table[residue as usize]
+    } else {
+        intern(OTHERS.get_or_init(Default::default), residue.to_string())
+    }
 }
 
 /// The fields of Python's `Annotator.number`, as `immunum.polars.number` returns them: on failure
 /// only `error` and `error_kind` are set.
-#[derive(AsDuckDB)]
+#[derive(AsDuckDBType, AsVectorElement, AsWritableVectorElement)]
 pub(crate) struct Numbering {
     chain: Option<String>,
     scheme: Option<String>,
@@ -42,8 +106,8 @@ impl Numbering {
                         .expect("`result` numbered `sequence`")
                         .map(|(position, residue)| {
                             Some(Residue {
-                                position: position.to_string(),
-                                residue: residue.to_string(),
+                                position: position_text(position),
+                                residue: residue_text(residue),
                             })
                         })
                         .collect(),

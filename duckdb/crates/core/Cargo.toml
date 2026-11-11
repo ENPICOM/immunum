@@ -9,4 +9,5 @@ publish = false
 
 [dependencies]
 duckdb-neo.workspace = true
+duckdb-loadable-macros.workspace = true
 immunum.workspace = true

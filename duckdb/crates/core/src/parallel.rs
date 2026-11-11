@@ -9,9 +9,16 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-/// The rows a thread claims at a time: few enough to balance the threads, many enough that
-/// claiming costs nothing next to numbering them.
-const BLOCK: usize = 64;
+/// The most rows a thread claims at a time: many enough that claiming costs nothing next to
+/// numbering them.
+const MAX_BLOCK: usize = 64;
+
+/// The rows a thread claims at a time out of `items`: about two blocks per thread, so that a small
+/// chunk is spread over every thread too (100 rows on 48 threads in blocks of 2, not 2 blocks of
+/// 64), but no more than [`MAX_BLOCK`].
+fn block_size(items: usize, threads: usize) -> usize {
+    items.div_ceil(2 * threads.max(1)).clamp(1, MAX_BLOCK)
+}
 
 /// The threads numbering a chunk in this process, the ones that called [`map`] included.
 static BUSY: AtomicUsize = AtomicUsize::new(0);
@@ -50,7 +57,8 @@ pub(crate) fn map<T: Sync, R: Send>(
     threads: usize,
     f: impl Fn(&T) -> R + Sync,
 ) -> Vec<R> {
-    let blocks = items.len().div_ceil(BLOCK);
+    let block_rows = block_size(items.len(), threads);
+    let blocks = items.len().div_ceil(block_rows);
     let claim = Claim::new(blocks.saturating_sub(1), threads);
     if claim.0 == 1 {
         return items.iter().map(f).collect();
@@ -65,8 +73,8 @@ pub(crate) fn map<T: Sync, R: Send>(
             if block >= blocks {
                 return done;
             }
-            let start = block * BLOCK;
-            let end = (start + BLOCK).min(items.len());
+            let start = block * block_rows;
+            let end = (start + block_rows).min(items.len());
             done.push((block, items[start..end].iter().map(&f).collect::<Vec<R>>()));
         }
     };
@@ -110,6 +118,16 @@ mod tests {
                 .into_iter()
                 .all(|on| on)
         );
+    }
+
+    #[test]
+    fn blocks_spread_a_chunk_over_every_thread() {
+        assert_eq!(block_size(100, 48), 2);
+        assert_eq!(block_size(2048, 48), 22);
+        assert_eq!(block_size(2048, 8), 64);
+        assert_eq!(block_size(1, 48), 1);
+        assert_eq!(block_size(0, 48), 1);
+        assert_eq!(block_size(10, 0), 5);
     }
 
     #[test]
