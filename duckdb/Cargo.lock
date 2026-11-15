@@ -238,6 +238,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "immunum_duckdb_wasm"
+version = "2.1.0"
+dependencies = [
+ "duckdb-neo",
+ "immunum_duckdb_core",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

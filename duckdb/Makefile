@@ -29,8 +29,16 @@ else
 	EXTENSION_LIB_FILENAME=libimmunum_duckdb.so
 endif
 
+# DuckDB-Wasm: the extension is a static library (`libimmunum.a`, from its own crate, `immunum_duckdb_wasm`)
+# that extension-ci-tools links with emcc, so the cargo output and the file it expects are `libimmunum.a`
+ifneq ($(DUCKDB_WASM_PLATFORM),)
+	RUST_LIBNAME=libimmunum.a
+	EXTENSION_LIB_FILENAME=libimmunum.a
+	TARGET_INFO=--target $(TARGET) --package immunum_duckdb_wasm
+else
+	TARGET_INFO+=--package immunum_duckdb
+endif
 IS_EXAMPLE=
-TARGET_INFO+=--package immunum_duckdb
 
 configure: venv platform extension_version
 

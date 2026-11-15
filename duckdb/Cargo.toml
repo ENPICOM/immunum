@@ -1,7 +1,7 @@
 # The immunum DuckDB extension, from https://github.com/duckdb/extension-template-rs.
 # Its own workspace, so the extension's dependencies and `cargo build` stay out of the immunum crate.
 [workspace]
-members = ["crates/core", "crates/native"]
+members = ["crates/core", "crates/native", "crates/wasm"]
 default-members = ["crates/native"]
 resolver = "3"
 

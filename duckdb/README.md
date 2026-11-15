@@ -216,13 +216,26 @@ chunks run one after another. The smallest inputs also take a few ms however few
 which looks like a fixed cost per query (planning, the `CREATE TABLE AS` the benchmarks write to,
 building the annotator at bind).
 
+## Platforms
+
+The extension builds for every platform DuckDB's extensions ship for: `linux_amd64`, `linux_arm64`,
+`linux_amd64_musl`, `linux_arm64_musl`, `osx_amd64`, `osx_arm64`, `windows_amd64`, `windows_arm64`
+(MSVC, with the C runtime linked statically, in `.cargo/config.toml`) and `wasm_mvp`, `wasm_eh`,
+`wasm_threads`. The library has no C or C++ dependencies, so only a Rust toolchain per target is
+needed (and Emscripten for Wasm: `make release DUCKDB_PLATFORM=wasm_mvp` links the static library with
+`emcc`). On musl the library links the C runtime dynamically, as a cdylib needs.
+
+DuckDB-Wasm has no threads unless built with them, so there a chunk is numbered on the calling
+thread: `parallel.rs` starts its helper threads fallibly and the threads that did start take their
+blocks. `.github/workflows/duckdb-targets.yml` builds every platform, and runs the tests where the
+runner can.
+
 ## Layout
 
 - `crates/core`: the functions; `function.rs` holds what they share (signature, bind, exec),
   `numbering.rs` and `segmentation.rs` the four functions, and `parallel.rs` how a chunk is split
   between threads
 - `crates/native`: the loadable library, with the extension's entrypoint
+- `crates/wasm`: the same entrypoint as a static library (`libimmunum.a`), which `emcc` links for DuckDB-Wasm
 - `test/sql`: SQLLogicTests
 - `extension-ci-tools`: DuckDB's build and test makefiles, a submodule
-
-The template's Wasm crate and GitHub workflow are left out for now.

@@ -1,0 +1,17 @@
+[package]
+name = "immunum_duckdb_wasm"
+description = "The immunum DuckDB extension for DuckDB-Wasm: a static library emcc links into a side module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# `libimmunum.a`, the name extension-ci-tools' wasm link step expects (`lib<EXTENSION_NAME>.a`)
+name = "immunum"
+crate-type = ["staticlib"]
+
+[dependencies]
+duckdb-neo.workspace = true
+immunum_duckdb_core.workspace = true

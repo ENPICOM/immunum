@@ -1,0 +1,121 @@
+# Builds the DuckDB extension in duckdb/ for the platforms DuckDB's community extensions ship, and
+# loads and runs it wherever the runner can: the extension must compile everywhere DuckDB does.
+# (extension-ci-tools' reusable distribution workflow builds from the repository root, and this
+# extension is in duckdb/, so the same make targets run here directly.)
+name: DuckDB extension targets
+
+on:
+  push:
+    branches: [main]
+    paths: ["duckdb/**", "src/**", "Cargo.toml", ".github/workflows/duckdb-targets.yml"]
+  pull_request:
+    paths: ["duckdb/**", "src/**", "Cargo.toml", ".github/workflows/duckdb-targets.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: duckdb-targets-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux_amd64, os: ubuntu-latest }
+          - { platform: linux_arm64, os: ubuntu-24.04-arm }
+          - { platform: osx_arm64, os: macos-latest }
+          # Built on Apple silicon, then run under Rosetta
+          - { platform: osx_amd64, os: macos-latest }
+          - { platform: windows_amd64, os: windows-latest }
+          - { platform: windows_arm64, os: windows-11-arm }
+    defaults:
+      run:
+        working-directory: duckdb
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'osx_amd64' && 'x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: duckdb-${{ matrix.platform }}
+          workspaces: duckdb -> target
+
+      - name: Install make
+        if: runner.os == 'Windows'
+        run: choco install make --no-progress -y
+
+      - name: Build and test
+        if: matrix.platform != 'osx_amd64'
+        run: make configure release test_release DUCKDB_PLATFORM=${{ matrix.platform }}
+
+      # The Python that runs the tests is arm64, so an x86_64 build is only loaded, by an x86_64 CLI
+      - name: Build, and load under Rosetta
+        if: matrix.platform == 'osx_amd64'
+        run: |
+          make configure release DUCKDB_PLATFORM=osx_amd64
+          make cli
+          arch -x86_64 ./bin/duckdb -no-agent -unsigned -c "LOAD '$PWD/build/release/immunum.duckdb_extension'; SELECT immunum_number('EVQLVESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAK', ['H'], 'IMGT').chain" | grep -q H
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: immunum-${{ matrix.platform }}
+          path: duckdb/build/release/immunum.duckdb_extension
+
+  # musl (Alpine) builds link a cdylib with a dynamic C runtime, which `.cargo/config.toml` sets; the
+  # cross-link here checks it builds, a run needs an Alpine container
+  musl:
+    name: ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux_amd64_musl, target: x86_64-unknown-linux-musl }
+          - { platform: linux_arm64_musl, target: aarch64-unknown-linux-musl }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install zig and cargo-zigbuild
+        run: pip install ziglang cargo-zigbuild
+      - name: Cross-link the extension library
+        working-directory: duckdb
+        run: cargo zigbuild --release --target ${{ matrix.target }} -p immunum_duckdb
+
+  # DuckDB-Wasm: a static library that emcc links into a side module (wasm_mvp, wasm_eh and
+  # wasm_threads differ only in the platform they are tagged for; there are no threads in a plain
+  # WebAssembly build, so the extension then numbers on the calling thread)
+  wasm:
+    name: ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [wasm_mvp, wasm_eh, wasm_threads]
+    defaults:
+      run:
+        working-directory: duckdb
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-emscripten
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Build
+        run: make configure release DUCKDB_PLATFORM=${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: immunum-${{ matrix.platform }}
+          path: duckdb/build/${{ matrix.platform }}/release/immunum.duckdb_extension.wasm

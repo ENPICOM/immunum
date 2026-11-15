@@ -102,7 +102,12 @@ impl<F: AnnotatorFunction> ScalarBindCallbacks for Function<F> {
         let chains = Chain::parse_names(chains.iter().map(String::as_str)).map_err(invalid)?;
         let scheme = scheme.parse::<Scheme>().map_err(invalid)?;
         let annotator = Annotator::new(&chains, scheme, Some(min_confidence)).map_err(invalid)?;
-        let threads = context.config()?.get_value("threads")?.0.get::<i64>()?;
+        // An unreadable setting (a host that doesn't report it) means one thread, never an error
+        let threads = context
+            .config()
+            .and_then(|config| config.get_value("threads"))
+            .and_then(|(value, _)| value.get::<i64>())
+            .unwrap_or(None);
         Ok(Bound {
             chains,
             scheme,

@@ -79,7 +79,11 @@ pub(crate) fn map<T: Sync, R: Send>(
         }
     };
     let mut done = thread::scope(|scope| {
-        let helpers: Vec<_> = (1..claim.0).map(|_| scope.spawn(work)).collect();
+        // A helper that can't start (no threads on WebAssembly without pthreads, or the process is
+        // out of them) loses nothing: the threads that did start claim its blocks.
+        let helpers: Vec<_> = (1..claim.0)
+            .filter_map(|_| thread::Builder::new().spawn_scoped(scope, work).ok())
+            .collect();
         let mut done = work();
         for helper in helpers {
             done.extend(
