@@ -5,6 +5,7 @@ pub mod kabat;
 pub mod martin;
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::aho::{AHO_HEAVY_RULES, AHO_KAPPA_RULES, AHO_LAMBDA_RULES, AHO_REGIONS};
 use crate::alignment::AlignedPosition;
@@ -100,6 +101,34 @@ pub fn segment(
             None => POSTFIX,
         };
         segments.get_mut(key).unwrap().push(ch);
+    }
+
+    segments
+}
+
+pub fn segment_nt(
+    positions: &[Position],
+    sequence: &str,
+    scheme: Scheme,
+    chain: Chain,
+    codon_spans: &Vec<Range<usize>>,
+) -> HashMap<String, String> {
+    let mut segments: HashMap<String, String> = SEGMENT_NAMES
+        .iter()
+        .map(|&s| (s.to_string(), String::new()))
+        .collect();
+
+    let seq_chars: Vec<char> = sequence.chars().collect();
+    for (position, codon) in positions.iter().zip(codon_spans) {
+        let key = match region_for_position(position.number, scheme, chain) {
+            Some(region) => region.name(),
+            None if position.number == 0 => PREFIX,
+            None => POSTFIX,
+        };
+        let segs = segments.get_mut(key).unwrap();
+        for c in &seq_chars[codon.start..codon.end] {
+            segs.push(*c);
+        }
     }
 
     segments

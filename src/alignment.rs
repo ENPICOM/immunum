@@ -488,7 +488,7 @@ fn translate_quasicodon_4nt(
 
             let range1: Range<usize> = codon_start..codon_start + i;
             let range2 = codon_start + i + 1..codon_start + 4;
-            println!("Range1: {:?} Range2: {:?}", range1, range2);
+
             let result: [u8; 3] = [&query_bytes[range1], &query_bytes[range2]]
                 .concat()
                 .try_into()
