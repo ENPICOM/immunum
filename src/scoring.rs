@@ -40,6 +40,8 @@ pub struct PositionScores {
     pub nt_deletion_penalty: f32,
     /// Penalty for inserting 1 nt to repair frameshift
     pub nt_insertion_penalty: f32,
+    /// Penalty to confidence when matching repaired residue from frameshift
+    pub nt_indel_confidence_multiplier_penalty:f32
 }
 
 impl PositionScores {

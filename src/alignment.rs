@@ -808,11 +808,11 @@ fn build_traceback_nt(
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
-                //TODO: what do we do with confidence?
-                // if pos.counts_for_confidence {
-                //     confidence_score += pos.score_for(aa);
-                //     max_confidence_score += pos.max_score;
-                // }
+                if pos.counts_for_confidence {
+                    confidence_score +=
+                        pos.score_for(aa) * pos.nt_indel_confidence_multiplier_penalty;
+                    max_confidence_score += pos.max_score;
+                }
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -832,11 +832,11 @@ fn build_traceback_nt(
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
-                //TODO: what do we do with confidence?
-                // if pos.counts_for_confidence {
-                //     confidence_score += pos.score_for(aa);
-                //     max_confidence_score += pos.max_score;
-                // }
+                if pos.counts_for_confidence {
+                    confidence_score +=
+                        pos.score_for(aa) * pos.nt_indel_confidence_multiplier_penalty;
+                    max_confidence_score += pos.max_score;
+                }
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -1137,6 +1137,7 @@ mod tests {
             counts_for_confidence: true,
             nt_deletion_penalty: nt_penalty,
             nt_insertion_penalty: nt_penalty,
+            nt_indel_confidence_multiplier_penalty: 0.95
         }
     }
 

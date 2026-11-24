@@ -46,7 +46,10 @@ const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 // insert/delete nt in those areas.
 const NT_BASE_GAPE_INSERTION_DECREASE_IN_HOMOPOLYMER_HOTSPOTS: f32 = 0.05;
 
-// const NT_HUMAN_GERMLINE_HOMOPOLYMER_HOTSPOTS: [(&str, (usize, usize)); ]
+// When repairing a frameshift we should have lower confidence matching the residue to consensus.
+// It decreases positive confidence but it increases negative confidence.
+const NT_INDEL_CONFIDENCE_MULTIPLIER:f32 = 0.95;
+
 
 // BLOSUM62 matrix (20x20 for standard amino acids)
 const BLOSUM62: [[i8; 20]; 20] = [
@@ -176,6 +179,7 @@ struct PositionScores {
     counts_for_confidence: bool,
     nt_deletion_penalty: f32,
     nt_insertion_penalty: f32,
+    nt_indel_confidence_multiplier_penalty:f32
 }
 
 struct PositionData {
@@ -287,6 +291,7 @@ fn write_scoring_matrix(
             counts_for_confidence,
             nt_deletion_penalty,
             nt_insertion_penalty,
+            nt_indel_confidence_multiplier_penalty:NT_INDEL_CONFIDENCE_MULTIPLIER
         });
     }
 
