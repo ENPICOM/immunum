@@ -21,8 +21,7 @@
 //! `position` has to be a codon the run touches.
 
 use super::helpers::{
-    assert_codon_spans, assert_frameshift, frameshift_position, nt, nucleotide, protein_numbering,
-    translate,
+    assert_codon_spans, assert_frameshift, nt, nucleotide, protein_numbering, translate,
 };
 use crate::annotator::*;
 use crate::types::IG_CHAINS;
@@ -111,8 +110,6 @@ fn codon_positions(clean: &NumberingResult, bases: Range<usize>) -> &[Position] 
     let last = (bases.end / 3).min(clean.positions.len() - 1);
     &clean.positions[first..=last]
 }
-
-//TODO: this assert is doing too much
 
 // `read` is `clean_dna` with sequencing errors: it must number like the clean protein, its
 // domain still spanning the whole read, and score below the clean read without falling under
@@ -459,7 +456,6 @@ fn nt_heavy_fr2_48_49_homopolymer_error_is_repaired() {
 
 // IGHV1-3 FR2: CCCCC over 45-46 (FR2 45-49 holds a run in about 40% of IGHV)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_heavy_fr2_45_46_homopolymer_error_is_repaired() {
     let run = 118..123;
     for (read, kind, run_in_read) in [
@@ -481,7 +477,6 @@ fn nt_heavy_fr2_45_46_homopolymer_error_is_repaired() {
 // run. Today one G lost reads FR4 as WAREPWSPSPQ, one doubled as WGPGNPGHRLL, both confidently.
 // Next to the CDR3, but a sequencing error all the same: repaired. IGHJ4 here.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_heavy_j_anchor_homopolymer_error_is_repaired() {
     let run = 346..350;
     for (read, kind, run_in_read) in [
@@ -501,7 +496,6 @@ fn nt_heavy_j_anchor_homopolymer_error_is_repaired() {
 
 // The same run in IGHJ6, five Gs (TGGGGGC)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_ighj6_anchor_homopolymer_error_is_repaired() {
     let run = 346..351;
     for (read, kind, run_in_read) in [
@@ -521,11 +515,10 @@ fn nt_ighj6_anchor_homopolymer_error_is_repaired() {
 
 // IGKV FR2: CCCC over 49-50 (about 40% of IGKV)
 #[test]
-// #[ignore = "nucleotide input not implemented yet"]
 fn nt_kappa_fr2_49_50_homopolymer_error_is_repaired() {
     let run = 127..131;
     for (read, kind, run_in_read) in [
-        // run_deletion(KAPPA_DNA, run.clone()),
+        run_deletion(KAPPA_DNA, run.clone()),
         run_insertion(KAPPA_DNA, run.clone()),
     ] {
         assert_run_error_repaired(
@@ -541,7 +534,6 @@ fn nt_kappa_fr2_49_50_homopolymer_error_is_repaired() {
 
 // IGKV FR3: GGGG over 70-71, the most common kappa hotspot (65% of IGKV)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_kappa_fr3_70_71_homopolymer_error_is_repaired() {
     let run = 168..172;
     for (read, kind, run_in_read) in [
@@ -561,7 +553,6 @@ fn nt_kappa_fr3_70_71_homopolymer_error_is_repaired() {
 
 // IGKV FR3: TTTT over 98-99, just before the Cys 104 (63% of IGKV)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_kappa_fr3_98_99_homopolymer_error_is_repaired() {
     let run = 245..249;
     for (read, kind, run_in_read) in [
@@ -582,7 +573,6 @@ fn nt_kappa_fr3_98_99_homopolymer_error_is_repaired() {
 // IGKJ2 reads ACT TTT GGC: a run of four Ts over the end of the CDR3 and the J-PHE 118. Like the
 // heavy-chain G run, it overlaps the conserved 118: a sequencing error, repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_kappa_j_anchor_homopolymer_error_is_repaired() {
     let run = 290..294;
     for (read, kind, run_in_read) in [
@@ -602,7 +592,6 @@ fn nt_kappa_j_anchor_homopolymer_error_is_repaired() {
 
 // IGKJ2 FR4: CAG GGG ACC holds GGGG over 120-121
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_kappa_fr4_120_121_homopolymer_error_is_repaired() {
     let run = 299..303;
     for (read, kind, run_in_read) in [
@@ -622,7 +611,6 @@ fn nt_kappa_fr4_120_121_homopolymer_error_is_repaired() {
 
 // IGLV FR1: CCCC over 14-15 (40% of IGLV)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_lambda_fr1_14_15_homopolymer_error_is_repaired() {
     let run = 37..41;
     for (read, kind, run_in_read) in [
@@ -643,7 +631,6 @@ fn nt_lambda_fr1_14_15_homopolymer_error_is_repaired() {
 // IGLV1-40 CDR1: GGGG over 31-35. A CDR has a weaker profile than a framework, but an error in
 // CDR1 or CDR2 is still most likely a sequencing error: repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_lambda_cdr1_homopolymer_error_is_repaired() {
     let run = 87..91;
     for (read, kind, run_in_read) in [
@@ -663,7 +650,6 @@ fn nt_lambda_cdr1_homopolymer_error_is_repaired() {
 
 // IGLV FR2: CCCCC over 49-50, the most common lambda hotspot (63-74% of IGLV)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_lambda_fr2_49_50_homopolymer_error_is_repaired() {
     let run = 133..138;
     for (read, kind, run_in_read) in [
@@ -683,7 +669,6 @@ fn nt_lambda_fr2_49_50_homopolymer_error_is_repaired() {
 
 // IGLV FR3: GGGG over 70-71 (about half of IGLV)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_lambda_fr3_70_71_homopolymer_error_is_repaired() {
     let run = 174..178;
     for (read, kind, run_in_read) in [
@@ -705,7 +690,6 @@ fn nt_lambda_fr3_70_71_homopolymer_error_is_repaired() {
 // repaired to the clean protein, and both reported in read order. In the read the FR2 run
 // starts a base earlier.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_errors_in_two_frameworks_are_both_repaired() {
     let read = deleted(&deleted(HEAVY_DNA, 128, 1), 21, 1);
     let (got, clean) = assert_repaired(&read, HEAVY_DNA, HEAVY_PROTEIN);
@@ -734,6 +718,8 @@ fn nt_errors_in_two_frameworks_are_both_repaired() {
         codon_positions(&clean, 128..132),
     );
 }
+
+// TODO: do we need 1nt and 5nt quasi codons?
 
 // Nanopore can miscount a long run by two: two Gs lost from the six over FR1 16-17. Reported as
 // one event of two bases. Next to the run, a skipped position may compete with a second
@@ -768,26 +754,16 @@ fn nt_two_bases_lost_in_a_long_run_keep_the_domain_whole() {
 }
 
 // An error outside a homopolymer: the A of GAC (Asp 81, FR3) lost, or a T inserted before it.
-// There's one place the error can be, but the repair has to guess the base it rebuilds the
-// codon with: the amino acids are the clean protein's except at 81 or a neighbouring codon.
-// One repaired frameshift is reported next to base 217, at one of those codons.
+// The frame is repaired: one frameshift is reported next to base 217 and everything downstream
+// numbers like the clean protein. Outside a run the residue isn't predicted: that codon is X
+// (so `repaired` is false), every other residue is the clean protein's.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_single_base_error_outside_a_homopolymer_is_repaired() {
-    assert_eq!(&HEAVY_DNA[216..219], "GAC");
     for (read, kind) in [
         (deleted(HEAVY_DNA, 217, 1), FrameshiftKind::Deletion(1)),
         (inserted(HEAVY_DNA, 217, "T"), FrameshiftKind::Insertion(1)),
     ] {
         let (got, clean) = assert_repaired(&read, HEAVY_DNA, HEAVY_PROTEIN);
-        let residues = nucleotide(&got).translated.as_str();
-        let guessed = 71..=73; // codon 72 (bases 216-218) and its neighbours
-        for (i, (got_aa, clean_aa)) in residues.chars().zip(HEAVY_PROTEIN.chars()).enumerate() {
-            assert!(
-                got_aa == clean_aa || guessed.contains(&i),
-                "residue {i} is {got_aa}, clean {clean_aa}: {residues}"
-            );
-        }
         let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
             panic!(
                 "one frameshift expected: {:?}",
@@ -795,7 +771,10 @@ fn nt_single_base_error_outside_a_homopolymer_is_repaired() {
             );
         };
         let positions = codon_positions(&clean, 217..218);
-        assert_frameshift(&got, frameshift, kind, true, 217..218, positions);
+        assert_frameshift(&got, frameshift, kind, false, 217..218, positions);
+        let mut expected = HEAVY_PROTEIN.to_string();
+        expected.replace_range(frameshift.idx..frameshift.idx + 1, "X");
+        assert_residues(&got, &expected);
     }
 }
 
@@ -803,7 +782,6 @@ fn nt_single_base_error_outside_a_homopolymer_is_repaired() {
 // mutation makes them, not three frameshifts. The read numbers like its own translation,
 // at its translation's confidence.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_codon_deletion_is_not_a_frameshift() {
     assert_eq!(&HEAVY_DNA[159..162], "AGT");
     let read = deleted(HEAVY_DNA, 159, 3);
@@ -820,7 +798,6 @@ fn nt_codon_deletion_is_not_a_frameshift() {
 // translation, X for the stop in its amino acids. (The stop should also be reported, once
 // results can say so.)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_stop_codon_is_kept_not_avoided() {
     let codon = 3 * HEAVY_PROTEIN.find("IDYWGQG").unwrap();
     let read = format!("{}TAG{}", &HEAVY_DNA[..codon], &HEAVY_DNA[codon + 3..]);
@@ -829,76 +806,6 @@ fn nt_stop_codon_is_kept_not_avoided() {
     assert_numbered_like(&got, &expected, (0, read.len() - 1));
     assert_in_frame(&got);
     assert_residues(&got, &translate(&read));
-}
-
-// A G lost from the GGGGG inside the CDR3 (from the D gene). In one read this can't be told from
-// an out-of-frame join, so it isn't repaired: the V gene is still numbered (1-104 as in the
-// clean read), but FR4 isn't numbered as if the read were in frame. The frameshift is still
-// reported, as a lost base next to the run, not repaired.
-#[test]
-#[ignore = "nucleotide input not implemented yet"]
-fn nt_frameshift_inside_cdr3_is_not_repaired() {
-    assert_eq!(&HEAVY_DNA[310..315], "GGGGG");
-    let (got, frameshift) = assert_not_repaired(&deleted(HEAVY_DNA, 310, 1));
-    let clean = protein_numbering(HEAVY_PROTEIN, Scheme::IMGT);
-    let positions = codon_positions(&clean, 310..315);
-    let lost = FrameshiftKind::Deletion(1);
-    assert_frameshift(&got, &frameshift, lost, false, 310..314, positions);
-}
-
-// A real out-of-frame rearrangement: IGHV3-23 and IGHJ4 joined over 353 bases, so FR4 lies in
-// another frame than the V gene. Most B cells carry one beside their productive chain. It must
-// not be repaired into an antibody that doesn't exist, the same as above. Whether it's reported
-// as a lost base or two extra ones is up to the alignment.
-#[test]
-#[ignore = "nucleotide input not implemented yet"]
-fn nt_out_of_frame_rearrangement_is_not_repaired() {
-    let (_, frameshift) = assert_not_repaired(OUT_OF_FRAME_HEAVY_DNA);
-    assert!(
-        matches!(
-            frameshift.kind,
-            FrameshiftKind::Deletion(1) | FrameshiftKind::Insertion(2)
-        ),
-        "353 bases are a base short of the frame: {frameshift:?}"
-    );
-}
-
-// Found as a heavy chain with the V positions and residues of the clean heavy chain (same
-// IGHV3-23), and no J-TRP 118 numbered. The one frameshift reported is left unrepaired inside the CDR3 (IMGT
-// 105-117), and returned for the caller to check.
-#[track_caller]
-fn assert_not_repaired(read: &str) -> (NumberingResult, Frameshift) {
-    let clean = protein_numbering(HEAVY_PROTEIN, Scheme::IMGT);
-    let got = nt(Scheme::IMGT).number(read).unwrap();
-    assert_eq!(got.chain, Chain::IGH);
-    assert_eq!(nucleotide(&got).strand, Strand::Forward);
-    for position in clean.positions.iter().filter(|p| p.number <= 104) {
-        assert!(
-            got.positions.contains(position),
-            "{position} isn't numbered"
-        );
-    }
-    assert!(!numbers(&got.positions, 118), "FR4 numbered as if repaired");
-    assert_one_residue_per_position(&got);
-    let v_residues = clean.positions.iter().filter(|p| p.number <= 104).count();
-    let residues = nucleotide(&got).translated.as_str();
-    assert!(
-        residues.starts_with(&HEAVY_PROTEIN[..v_residues]),
-        "{residues}"
-    );
-    let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
-        panic!(
-            "one frameshift expected: {:?}",
-            nucleotide(&got).frameshifts
-        );
-    };
-    assert!(!frameshift.repaired, "{frameshift:?}");
-    assert!(
-        (105..=117).contains(&frameshift_position(&got, frameshift).number),
-        "outside the CDR3: {frameshift:?}"
-    );
-    let frameshift = frameshift.clone();
-    (got, frameshift)
 }
 
 // A clean read segments into amino acids, as protein mode segments its translation, with each

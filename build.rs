@@ -36,20 +36,24 @@ const J_MOTIF_BONUS: f32 = 8.0;
 // IMGT CDR center positions where insertions are absorbed
 const CDR_CENTER_POSITIONS: &[u32] = &[32, 33, 60, 61, 111, 112];
 
-// The gap penality is multiplied by amino acid penality. It should be a third of residue penality
-// plus a tiny amount to encourage the backtrace to gap a full codon rather than 3 nts.
+// A 1-nt indel costs a third of the amino acid gap/insertion penalty, plus a tiny amount so the
+// backtrace gaps a full codon rather than 3 nts. With the cap below, this only matters where the
+// amino acid penalty is below about -35.
 const NT_BASE_GAP_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
 const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
-// Human germline has areas with increase occurance of homopolymers. We want to have the backtrace
-// insert/delete nt in those areas.
-const NT_BASE_GAPE_INSERTION_DECREASE_IN_HOMOPOLYMER_HOTSPOTS: f32 = 0.05;
+// A 1-nt indel outside a hotspot costs at least this (a full FR gap). A cheaper cap lets CDR centres,
+// whose gaps are nearly free, pull frameshift repairs away from the homopolymer run.
+const NT_INDEL_PENALTY_CAP: f32 = -12.;
+
+// Human germline has areas with increased occurrence of homopolymers. We want the backtrace to
+// insert/delete nt in those areas. Added after the cap: a hotspot indel costs -12 + 8 = -4, a
+// third of an FR gap. Tests break if that goes below about -4 or above 0.
+const NT_BASE_GAPE_INSERTION_DECREASE_IN_HOMOPOLYMER_HOTSPOTS: f32 = 8.;
 
 // When repairing a frameshift we should have lower confidence matching the residue to consensus.
-// It decreases positive confidence but it increases negative confidence.
-const NT_INDEL_CONFIDENCE_MULTIPLIER:f32 = 0.95;
-
+const NT_FRAMESHIFT_CONFIDENCE_PENALTY: f32 = 1.5;
 
 // BLOSUM62 matrix (20x20 for standard amino acids)
 const BLOSUM62: [[i8; 20]; 20] = [
@@ -179,7 +183,7 @@ struct PositionScores {
     counts_for_confidence: bool,
     nt_deletion_penalty: f32,
     nt_insertion_penalty: f32,
-    nt_indel_confidence_multiplier_penalty:f32
+    nt_frameshift_confidence_penalty: f32,
 }
 
 struct PositionData {
@@ -291,7 +295,7 @@ fn write_scoring_matrix(
             counts_for_confidence,
             nt_deletion_penalty,
             nt_insertion_penalty,
-            nt_indel_confidence_multiplier_penalty:NT_INDEL_CONFIDENCE_MULTIPLIER
+            nt_frameshift_confidence_penalty: NT_FRAMESHIFT_CONFIDENCE_PENALTY,
         });
     }
 
@@ -463,7 +467,9 @@ fn calculate_nt_penalties(
         0.
     };
     (
-        gap_penalty * NT_BASE_GAP_PENALTY_MULTIPLIER + decrease_penality,
-        insertion_penalty * NT_BASE_INSERTION_PENALTY_MULTIPLIER + decrease_penality,
+        (gap_penalty * NT_BASE_GAP_PENALTY_MULTIPLIER).min(NT_INDEL_PENALTY_CAP)
+            + decrease_penality,
+        (insertion_penalty * NT_BASE_INSERTION_PENALTY_MULTIPLIER).min(NT_INDEL_PENALTY_CAP)
+            + decrease_penality,
     )
 }

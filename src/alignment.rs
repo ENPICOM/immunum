@@ -8,11 +8,6 @@ use crate::{annotator::translate_codon, scoring::PositionScores};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
-/// How many nucleotides in a row are considered a homopoly run. Homopoly runs
-/// are considered hotspots for sequencing errors. The penality for insertion/deletion
-/// of nucleotide is decreased in such hotspots.
-const MIN_NT_FOR_HOMOPOLY_RUN: usize = 4;
-
 /// Direction in the alignment traceback matrix
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -167,6 +162,25 @@ impl AlignBuffer {
         if self.dp_scores.capacity() > cells {
             *self = Self::new();
         }
+    }
+}
+
+/// Marks if a nucleotide is part of homopoly stretch.
+/// When considering a deleted nt we consider three long stretch to be a homopoly run.
+/// When considering an inserted nt we consider four the minimum for a homopoly run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HomopolyRun {
+    None,
+    ThreeOrMore,
+    FourOrMore,
+}
+
+impl HomopolyRun {
+    fn is_four_run(self) -> bool {
+        matches!(self, HomopolyRun::FourOrMore)
+    }
+    fn is_run(self) -> bool {
+        !matches!(self, HomopolyRun::None)
     }
 }
 
@@ -415,28 +429,36 @@ fn build_traceback(
 }
 
 /// Builds a mask over the query sequence marking nucleotide that are part of a homopoly run.
-fn build_homopoly_mask(query: &str) -> Vec<bool> {
+fn build_homopoly_mask(query: &str) -> Vec<HomopolyRun> {
     let query_len = query.len();
     if query_len == 0 {
-        return vec![false; 0];
+        return vec![HomopolyRun::None; 0];
     }
-    let mut in_homopoly_run: Vec<bool> = vec![false; query_len];
+    let mut in_homopoly_run: Vec<HomopolyRun> = vec![HomopolyRun::None; query_len];
+
+    let mut mark_run = |start: usize, end: usize| {
+        let kind = match end - start {
+            n if n >= 4 => HomopolyRun::FourOrMore,
+            3 => HomopolyRun::ThreeOrMore,
+            _ => HomopolyRun::None,
+        };
+        if kind != HomopolyRun::None {
+            in_homopoly_run[start..end].fill(kind);
+        }
+    };
+
     let mut index_start = 0;
     let mut last_base: char = query.bytes().nth(0).unwrap() as char;
     for (i, base) in query.chars().enumerate().skip(1) {
         if base != last_base {
-            if i - index_start >= MIN_NT_FOR_HOMOPOLY_RUN {
-                in_homopoly_run[index_start..i].fill(true);
-            }
+            mark_run(index_start, i);
             index_start = i;
         }
 
         last_base = base;
     }
-    if query_len - index_start >= MIN_NT_FOR_HOMOPOLY_RUN {
-        in_homopoly_run[index_start..query_len].fill(true);
-    }
 
+    mark_run(index_start, query_len);
     in_homopoly_run
 }
 
@@ -445,21 +467,21 @@ fn build_homopoly_mask(query: &str) -> Vec<bool> {
 fn translate_quasicodon_2nt(
     query_bytes: &[u8],
     codon_start: usize,
-    homopoly_run_mask: &Vec<bool>,
+    homopoly_run_mask: &Vec<HomopolyRun>,
 ) -> u8 {
     let first = query_bytes[codon_start];
     let second = query_bytes[codon_start + 1];
-    let first_homo = homopoly_run_mask[codon_start];
-    let second_homo = homopoly_run_mask[codon_start + 1];
+    let first_run = homopoly_run_mask[codon_start];
+    let second_run = homopoly_run_mask[codon_start + 1];
     // Both are in homopoly run
-    if first_homo && second_homo {
+    if first_run.is_run() && second_run.is_run() {
         // We can only infer nt if both of the nts are in the same run
         if first == second {
             return translate_codon(&[first, second, second]);
         }
-    } else if first_homo {
+    } else if first_run.is_run() {
         return translate_codon(&[first, first, second]);
-    } else if second_homo {
+    } else if second_run.is_run() {
         return translate_codon(&[first, second, second]);
     }
     'X' as u8
@@ -472,7 +494,7 @@ fn translate_quasicodon_2nt(
 fn translate_quasicodon_4nt(
     query_bytes: &[u8],
     codon_start: usize,
-    homopoly_run_mask: &Vec<bool>,
+    homopoly_run_mask: &Vec<HomopolyRun>,
 ) -> u8 {
     thread_local! {
         static RESIDUES: RefCell<HashSet<u8>> = RefCell::new(HashSet::new());
@@ -482,7 +504,7 @@ fn translate_quasicodon_4nt(
         infered_residues.clear();
         for i in 0..4 {
             // If not in homopoly run we do not consider deletion of nt
-            if !homopoly_run_mask[codon_start + i] {
+            if !homopoly_run_mask[codon_start + i].is_four_run() {
                 continue;
             }
 
@@ -735,7 +757,7 @@ fn build_traceback_nt(
     query_len: usize,
     traceback_end_row: usize,
     cons_end: usize,
-    homopoly_run_mask: &Vec<bool>,
+    homopoly_run_mask: &Vec<HomopolyRun>,
 ) -> (Traceback, TracebackNT) {
     let mut aligned_positions: Vec<AlignedPosition> = Vec::with_capacity(query_len / 3 + 1);
     let mut codon_spans: Vec<Range<usize>> = Vec::with_capacity(query_len / 3 + 1);
@@ -805,14 +827,22 @@ fn build_traceback_nt(
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 2..row;
                 let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
+                // println!(
+                //     "MatchPartial2nt {:?} -> {:?} | {}",
+                //     codon_span.clone(),
+                //     aa as char,
+                //     std::str::from_utf8(&query_bytes[codon_span.start - 1..codon_span.end + 1])
+                //         .unwrap()
+                // );
+
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
                 if pos.counts_for_confidence {
-                    confidence_score +=
-                        pos.score_for(aa) * pos.nt_indel_confidence_multiplier_penalty;
+                    confidence_score += pos.score_for(aa);
                     max_confidence_score += pos.max_score;
                 }
+                confidence_score -= pos.nt_frameshift_confidence_penalty;
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -829,14 +859,21 @@ fn build_traceback_nt(
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 4..row;
                 let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
+                // println!(
+                //     "MatchPartial4nt {:?} -> {:?} | {}",
+                //     codon_span.clone(),
+                //     aa as char,
+                //     std::str::from_utf8(&query_bytes[codon_span.start - 1..codon_span.end + 1])
+                //         .unwrap()
+                // );
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
                 if pos.counts_for_confidence {
-                    confidence_score +=
-                        pos.score_for(aa) * pos.nt_indel_confidence_multiplier_penalty;
+                    confidence_score += pos.score_for(aa);
                     max_confidence_score += pos.max_score;
                 }
+                confidence_score -= pos.nt_frameshift_confidence_penalty;
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -1137,7 +1174,7 @@ mod tests {
             counts_for_confidence: true,
             nt_deletion_penalty: nt_penalty,
             nt_insertion_penalty: nt_penalty,
-            nt_indel_confidence_multiplier_penalty: 0.95
+            nt_frameshift_confidence_penalty: 1.,
         }
     }
 
@@ -1432,31 +1469,27 @@ mod tests {
         );
     }
 
-    // Every base of a run of at least MIN_NT_FOR_HOMOPOLY_RUN identical bases is marked, and
-    // nothing else. Each segment below is one run, and no two neighbouring segments share a base.
     #[test]
     fn test_build_homopoly_mask() {
-        assert_eq!(
-            MIN_NT_FOR_HOMOPOLY_RUN, 4,
-            "the segments below assume runs of 4"
-        );
-        let segments: [(&str, bool); 12] = [
-            ("AAAA", true), // run of exactly 4 at the very start
-            ("C", false),   // single base between runs
-            ("GGG", false), // one short of a run
-            ("T", false),
-            ("CCCCC", true), // longer than the minimum
-            ("GGGG", true),  // run directly after another run, no base between
-            ("TT", false),
-            ("ACAC", false),    // alternating, never two alike
-            ("GGGGGGGG", true), // long run
-            ("C", false),
-            ("AAA", false), // short run directly before the final run
-            ("TTTT", true), // run of exactly 4 at the very end
+        use HomopolyRun::{FourOrMore as Four, None as No, ThreeOrMore as Three};
+        let segments: [(&str, HomopolyRun); 13] = [
+            ("AAAA", Four), // run of exactly 4 at the very start
+            ("C", No),      // single base between runs
+            ("GGG", Three), // exactly 3: short run, not a four-run
+            ("T", No),
+            ("G", No),
+            ("CCCCC", Four), // longer than the minimum
+            ("GGGG", Four),  // run directly after another run, no base between
+            ("TT", No),
+            ("ACAC", No),       // alternating, never two alike
+            ("GGGGGGGG", Four), // long run
+            ("C", No),
+            ("AAA", Three), // short run directly before the final run
+            ("TTTT", Four), // run of exactly 4 at the very end
         ];
 
         let query: String = segments.iter().map(|(run, _)| *run).collect();
-        let expected: Vec<bool> = segments
+        let expected: Vec<HomopolyRun> = segments
             .iter()
             .flat_map(|(run, marked)| std::iter::repeat_n(*marked, run.len()))
             .collect();
@@ -1467,11 +1500,13 @@ mod tests {
     // Sequences too short to hold the start and end cases separately
     #[test]
     fn test_build_homopoly_mask_whole_sequence() {
-        assert_eq!(build_homopoly_mask(""), Vec::<bool>::new());
-        assert_eq!(build_homopoly_mask("A"), vec![false]);
-        assert_eq!(build_homopoly_mask("AAA"), vec![false; 3]);
+        use HomopolyRun::{FourOrMore, None as No, ThreeOrMore};
+        assert_eq!(build_homopoly_mask(""), Vec::<HomopolyRun>::new());
+        assert_eq!(build_homopoly_mask("A"), vec![No]);
+        assert_eq!(build_homopoly_mask("AA"), vec![No; 2]);
+        assert_eq!(build_homopoly_mask("AAA"), vec![ThreeOrMore; 3]);
         // The whole sequence is one run: it starts and ends at the sequence's ends
-        assert_eq!(build_homopoly_mask("AAAA"), vec![true; 4]);
-        assert_eq!(build_homopoly_mask("AAAAAA"), vec![true; 6]);
+        assert_eq!(build_homopoly_mask("AAAA"), vec![FourOrMore; 4]);
+        assert_eq!(build_homopoly_mask("AAAAAA"), vec![FourOrMore; 6]);
     }
 }
