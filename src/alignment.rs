@@ -8,6 +8,11 @@ use crate::{annotator::translate_codon, scoring::PositionScores};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 
+thread_local! {
+    static RESIDUES: RefCell<HashSet<u8>> = RefCell::new(HashSet::new());
+    static DIR_SCORES: RefCell<Vec<(f32, Direction)>> = RefCell::new(Vec::with_capacity(7));
+}
+
 /// Direction in the alignment traceback matrix
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -17,6 +22,8 @@ enum Direction {
     GapInConsensus = 2,
     MatchPartial2nt = 3,
     MatchPartial4nt = 4,
+    MatchPartial1nt = 5,
+    MatchPartial5nt = 6,
 }
 
 impl Direction {
@@ -33,6 +40,8 @@ impl Direction {
             2 => Direction::GapInConsensus,
             3 => Direction::MatchPartial2nt,
             4 => Direction::MatchPartial4nt,
+            5 => Direction::MatchPartial1nt,
+            6 => Direction::MatchPartial5nt,
             _ => panic!("Should never happen"),
         }
     }
@@ -171,15 +180,19 @@ impl AlignBuffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HomopolyRun {
     None,
+    TwoOrMore,
     ThreeOrMore,
     FourOrMore,
 }
 
 impl HomopolyRun {
-    fn is_four_run(self) -> bool {
+    fn is_four_or_more_run(self) -> bool {
         matches!(self, HomopolyRun::FourOrMore)
     }
-    fn is_run(self) -> bool {
+    fn is_three_or_more_run(self) -> bool {
+        matches!(self, HomopolyRun::ThreeOrMore | HomopolyRun::FourOrMore)
+    }
+    fn is_two_or_more_run(self) -> bool {
         !matches!(self, HomopolyRun::None)
     }
 }
@@ -440,6 +453,7 @@ fn build_homopoly_mask(query: &str) -> Vec<HomopolyRun> {
         let kind = match end - start {
             n if n >= 4 => HomopolyRun::FourOrMore,
             3 => HomopolyRun::ThreeOrMore,
+            2 => HomopolyRun::TwoOrMore,
             _ => HomopolyRun::None,
         };
         if kind != HomopolyRun::None {
@@ -464,6 +478,21 @@ fn build_homopoly_mask(query: &str) -> Vec<HomopolyRun> {
 
 /// Tries to infer missing nt based on homopoly mask.
 /// Returns unknown residue X if it cannot infer it.
+fn translate_quasicodon_1nt(
+    query_bytes: &[u8],
+    codon_start: usize,
+    homopoly_run_mask: &Vec<HomopolyRun>,
+) -> u8 {
+    let nt = query_bytes[codon_start];
+    let run = homopoly_run_mask[codon_start];
+    if run.is_two_or_more_run() {
+        return translate_codon(&[nt, nt, nt]);
+    }
+    'X' as u8
+}
+
+/// Tries to infer missing nt based on homopoly mask.
+/// Returns unknown residue X if it cannot infer it.
 fn translate_quasicodon_2nt(
     query_bytes: &[u8],
     codon_start: usize,
@@ -474,14 +503,14 @@ fn translate_quasicodon_2nt(
     let first_run = homopoly_run_mask[codon_start];
     let second_run = homopoly_run_mask[codon_start + 1];
     // Both are in homopoly run
-    if first_run.is_run() && second_run.is_run() {
+    if first_run.is_three_or_more_run() && second_run.is_three_or_more_run() {
         // We can only infer nt if both of the nts are in the same run
         if first == second {
             return translate_codon(&[first, second, second]);
         }
-    } else if first_run.is_run() {
+    } else if first_run.is_three_or_more_run() {
         return translate_codon(&[first, first, second]);
-    } else if second_run.is_run() {
+    } else if second_run.is_three_or_more_run() {
         return translate_codon(&[first, second, second]);
     }
     'X' as u8
@@ -496,15 +525,12 @@ fn translate_quasicodon_4nt(
     codon_start: usize,
     homopoly_run_mask: &Vec<HomopolyRun>,
 ) -> u8 {
-    thread_local! {
-        static RESIDUES: RefCell<HashSet<u8>> = RefCell::new(HashSet::new());
-    }
     RESIDUES.with(|c| {
         let mut infered_residues = c.borrow_mut();
         infered_residues.clear();
         for i in 0..4 {
             // If not in homopoly run we do not consider deletion of nt
-            if !homopoly_run_mask[codon_start + i].is_four_run() {
+            if !homopoly_run_mask[codon_start + i].is_four_or_more_run() {
                 continue;
             }
 
@@ -518,6 +544,52 @@ fn translate_quasicodon_4nt(
 
             let aa = translate_codon(&result);
             infered_residues.insert(aa);
+        }
+
+        //Only one residue can be infered from all options
+        if infered_residues.len() == 1 {
+            *infered_residues.iter().next().unwrap()
+        } else {
+            'X' as u8
+        }
+    })
+}
+
+/// Triest to infer codon by deleting two nts in homopoly run.
+///
+/// It builds every possible translation of resulting codon.
+/// Returns unknown residue X if it cannot infer it.
+fn translate_quasicodon_5nt(
+    query_bytes: &[u8],
+    codon_start: usize,
+    homopoly_run_mask: &Vec<HomopolyRun>,
+) -> u8 {
+    RESIDUES.with(|c| {
+        let mut codon = [0u8; 3];
+        let mut infered_residues = c.borrow_mut();
+        infered_residues.clear();
+        for i in 0..5 {
+            // If not in homopoly run we do not consider deletion of nt
+            if !homopoly_run_mask[codon_start + i].is_four_or_more_run() {
+                continue;
+            }
+            for j in i + 1..5 {
+                // If not in homopoly run we do not consider deletion of nt
+                if !homopoly_run_mask[codon_start + j].is_four_or_more_run() {
+                    continue;
+                }
+
+                let mut codon_idx = 0;
+                for idx in 0..5 {
+                    if idx != i && idx != j {
+                        codon[codon_idx] = query_bytes[idx + codon_start];
+                        codon_idx += 1;
+                    }
+                }
+
+                let aa = translate_codon(&codon);
+                infered_residues.insert(aa);
+            }
         }
 
         //Only one residue can be infered from all options
@@ -587,88 +659,111 @@ pub fn align_nt(
     let mut row_best_column = vec![0usize; query_len + 1];
 
     // Fill DP matrix
-    for row in 1..=query_len {
-        let curr_row = row * stride;
+    DIR_SCORES.with_borrow_mut(|dir_scores| {
+        for row in 1..=query_len {
+            let curr_row = row * stride;
 
-        let codon_3nt = if row >= 3 {
-            Some(translate_codon(&query_bytes[row - 3..row]))
-        } else {
-            None
-        };
+            for column in 1..=cons_len {
+                dir_scores.clear();
+                let cons_pos = &positions[column - 1];
 
-        for column in 1..=cons_len {
-            let cons_pos = &positions[column - 1];
+                // 3nt match
+                if row >= 3 {
+                    let aa = translate_codon(&query_bytes[row - 3..row]);
+                    let row_3_back = curr_row - 3 * stride;
+                    dir_scores.push((
+                        dp_scores[row_3_back + column - 1] + cons_pos.score_for(aa),
+                        Direction::Match,
+                    ))
+                } else {
+                    dir_scores.push((f32::NEG_INFINITY, Direction::Match));
+                };
 
-            let from_match = if let Some(residue) = codon_3nt {
-                let row_3_back = curr_row - 3 * stride;
-                dp_scores[row_3_back + column - 1] + cons_pos.score_for(residue)
-            } else {
-                f32::NEG_INFINITY
-            };
+                // 3nt gap in query
+                dir_scores.push((
+                    dp_scores[curr_row + column - 1] + cons_pos.gap_penalty,
+                    Direction::GapInQuery,
+                ));
 
-            // 3nt gap in query
-            let from_gap_query = dp_scores[curr_row + column - 1] + cons_pos.gap_penalty;
+                // 3nt insertion in query sequence
+                if row >= 3 {
+                    let row_3_back = curr_row - 3 * stride;
+                    dir_scores.push((
+                        dp_scores[row_3_back + column] + cons_pos.insertion_penalty,
+                        Direction::GapInConsensus,
+                    ));
+                } else {
+                    dir_scores.push((f32::NEG_INFINITY, Direction::GapInConsensus));
+                }
 
-            // 3nt insertion in query sequence
-            let from_gap_cons = if row >= 3 {
-                let row_3_back = curr_row - 3 * stride;
-                dp_scores[row_3_back + column] + cons_pos.insertion_penalty
-            } else {
-                f32::NEG_INFINITY
-            };
+                // 1nt partial match
+                if row >= 1 {
+                    let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
+                    let row_1_back = curr_row - stride;
+                    dir_scores.push((
+                        dp_scores[row_1_back + column - 1] + (cons_pos.nt_insertion_penalty * 2.)
+                        + cons_pos.score_for(aa),
+                        Direction::MatchPartial1nt,
+                    ));
+                } else {
+                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial1nt));
+                }
 
-            //2nt partial match
-            let from_2nt_codon = if row >= 2 {
-                let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
-                let row_2_back = curr_row - 2 * stride;
-                dp_scores[row_2_back + column - 1]
-                    + cons_pos.nt_insertion_penalty
-                    + cons_pos.score_for(aa)
-            } else {
-                f32::NEG_INFINITY
-            };
+                // 2nt partial match
+                if row >= 2 {
+                    let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
+                    let row_2_back = curr_row - 2 * stride;
+                    dir_scores.push((
+                        dp_scores[row_2_back + column - 1]
+                            + cons_pos.nt_insertion_penalty
+                            + cons_pos.score_for(aa),
+                        Direction::MatchPartial2nt,
+                    ));
+                } else {
+                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial2nt));
+                }
 
-            //4nt partial match
-            let from_4nt_codon = if row >= 4 {
-                let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
-                let row_4_back = curr_row - 4 * stride;
-                dp_scores[row_4_back + column - 1]
-                    + cons_pos.nt_deletion_penalty
-                    + cons_pos.score_for(aa)
-            } else {
-                f32::NEG_INFINITY
-            };
+                // 4nt partial match
+                if row >= 4 {
+                    let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
+                    let row_4_back = curr_row - 4 * stride;
+                    dir_scores.push((
+                        dp_scores[row_4_back + column - 1]
+                            + cons_pos.nt_deletion_penalty
+                            + cons_pos.score_for(aa),
+                        Direction::MatchPartial4nt,
+                    ));
+                } else {
+                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial4nt));
+                }
 
-            //TODO: This is getting ugly. Find a better way.
-            // Choose best
-            let (best_score, best_dir) = if from_match >= from_gap_query
-                && from_match >= from_gap_cons
-                && from_match >= from_2nt_codon
-                && from_match >= from_4nt_codon
-            {
-                (from_match, Direction::Match.as_u8())
-            } else if from_gap_query >= from_gap_cons
-                && from_gap_query >= from_2nt_codon
-                && from_gap_query >= from_4nt_codon
-            {
-                (from_gap_query, Direction::GapInQuery.as_u8())
-            } else if from_gap_cons >= from_2nt_codon && from_gap_cons >= from_4nt_codon {
-                (from_gap_cons, Direction::GapInConsensus.as_u8())
-            } else if from_2nt_codon > from_4nt_codon {
-                (from_2nt_codon, Direction::MatchPartial2nt.as_u8())
-            } else {
-                (from_4nt_codon, Direction::MatchPartial4nt.as_u8())
-            };
+                // 5nt partial match
+                if row >= 5 {
+                    let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
+                    let row_5_back = curr_row - 5 * stride;
+                    dir_scores.push((
+                        dp_scores[row_5_back + column - 1]
+                        + (cons_pos.nt_deletion_penalty * 2.)
+                        + cons_pos.score_for(aa),
+                        Direction::MatchPartial5nt,
+                    ));
+                } else {
+                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial5nt));
+                }
 
-            dp_scores[curr_row + column] = best_score;
-            dp_traceback[curr_row + column] = best_dir;
+                dir_scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let (best_score, best_dir) = dir_scores[0];
 
-            if best_score > row_max_score[row] {
-                row_max_score[row] = best_score;
-                row_best_column[row] = column;
+                dp_scores[curr_row + column] = best_score;
+                dp_traceback[curr_row + column] = best_dir.as_u8();
+
+                if best_score > row_max_score[row] {
+                    row_max_score[row] = best_score;
+                    row_best_column[row] = column;
+                }
             }
         }
-    }
+    });
 
     // Default: full or partial query consumption (standard semi-global behavior).
     // Override only if early termination gives meaningfully better score (clips suffix).
@@ -720,6 +815,14 @@ pub fn align_nt(
                 }
                 Direction::MatchPartial4nt if unoccupied => {
                     i -= 4;
+                    j -= 1;
+                }
+                Direction::MatchPartial1nt if unoccupied => {
+                    i -= 1;
+                    j -= 1;
+                }
+                Direction::MatchPartial5nt if unoccupied => {
+                    i -= 5;
                     j -= 1;
                 }
                 _ => break,
@@ -883,6 +986,54 @@ fn build_traceback_nt(
                 cons_start = pos.position;
 
                 row -= 4;
+                column -= 1;
+            }
+            Direction::MatchPartial1nt => {
+                let pos: &PositionScores = &positions[column - 1];
+                aligned_positions.push(AlignedPosition::Aligned(pos.position));
+                let codon_span = row - 1..row;
+                let aa = translate_quasicodon_2nt(query_bytes, row - 1, &homopoly_run_mask);
+                codon_spans.push(codon_span);
+                translated.push(aa);
+
+                if pos.counts_for_confidence {
+                    confidence_score += pos.score_for(aa);
+                    max_confidence_score += pos.max_score;
+                }
+                confidence_score -= pos.nt_frameshift_confidence_penalty;
+
+                // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
+                if !found_aligned {
+                    cons_end_pos = pos.position;
+                    found_aligned = true;
+                }
+                cons_start = pos.position;
+
+                row -= 1;
+                column -= 1;
+            }
+            Direction::MatchPartial5nt => {
+                let pos: &PositionScores = &positions[column - 1];
+                aligned_positions.push(AlignedPosition::Aligned(pos.position));
+                let codon_span = row - 5..row;
+                let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
+                codon_spans.push(codon_span);
+                translated.push(aa);
+
+                if pos.counts_for_confidence {
+                    confidence_score += pos.score_for(aa);
+                    max_confidence_score += pos.max_score;
+                }
+                confidence_score -= pos.nt_frameshift_confidence_penalty;
+
+                // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
+                if !found_aligned {
+                    cons_end_pos = pos.position;
+                    found_aligned = true;
+                }
+                cons_start = pos.position;
+
+                row -= 5;
                 column -= 1;
             }
         }
@@ -1469,23 +1620,133 @@ mod tests {
         );
     }
 
+    // Each test below lost two bases, so the read has a one-base codon. A base in a run of at
+    // least MIN_NT_FOR_HOMOPOLY_RUN is completed as XXX; any other base is X.
+
+    // The base is in the run. True CAG GTG GGG GGG GTC TTC CAG (QVGGVFQ) has eight Gs; the read
+    // has six at 5..11. G at 9..10 becomes GGG (Gly).
+    #[test]
+    fn test_align_nt_two_base_deletion_inside_run_completes_xxx() {
+        let alignment_nt = assert_frameshift_repaired(
+            b"QVGGVFQ",
+            &[4],
+            "CAGGTGGGGGGTCTTCCAG",
+            "QVGGVFQ",
+            &[9..10],
+        );
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..9, 9..10, 10..13, 13..16, 16..19]
+        );
+    }
+
+    // No run. True CAG GTG ACG TTC CAG GTG ATC (QVTFQVI); the read lost the CG of ACG. The frame
+    // is repaired at A (6..7), but the missing bases can't be inferred, so that codon is X.
+    #[test]
+    fn test_align_nt_two_base_deletion_outside_run_is_x() {
+        let alignment_nt =
+            assert_frameshift_repaired(b"QVTFQVI", &[], "CAGGTGATTCCAGGTGATC", "QVXFQVI", &[6..7]);
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..7, 7..10, 10..13, 13..16, 16..19]
+        );
+    }
+
+    // Each test below gained two bases, so the read has a five-base codon. Only bases in a run of
+    // at least MIN_NT_FOR_HOMOPOLY_RUN may be dropped from it: if every drop of two such bases
+    // gives the same residue that is the residue, otherwise X.
+
+    // All five bases in the run. True CAG GTG ACC GGG TTC CAG GTG (QVTGFQV) has GGG; the read
+    // gained GG and has GGGGG at 9..14. Dropping any two Gs gives GGG (Gly).
+    #[test]
+    fn test_align_nt_two_base_insertion_inside_run_drops_run_bases() {
+        let alignment_nt = assert_frameshift_repaired(
+            b"QVTGFQV",
+            &[4],
+            "CAGGTGACCGGGGGTTCCAGGTG",
+            "QVTGFQV",
+            &[9..14],
+        );
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..9, 9..14, 14..17, 17..20, 20..23]
+        );
+    }
+
+    // The run ends inside the codon. True CAG GTG ACG GGA TTC CAG GTG (QVTGFQV) has GGG across
+    // ACG|GGA; the read gained GG and has GGGGG at 8..13. GGGGA at 9..14: dropping any two of its
+    // four Gs gives GGA (Gly), and A is not in the run, so it is never dropped.
+    #[test]
+    fn test_align_nt_two_base_insertion_run_ends_in_codon_drops_run_bases() {
+        let alignment_nt = assert_frameshift_repaired(
+            b"QVTGFQV",
+            &[4],
+            "CAGGTGACGGGGGATTCCAGGTG",
+            "QVTGFQV",
+            &[9..14],
+        );
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..9, 9..14, 14..17, 17..20, 20..23]
+        );
+    }
+
+    // Two runs meet inside the codon: it is not known which run gained the bases, so the codon is
+    // X. The read has AAAAGGGGG at 7..16; AAGGG at 9..14 gives GGG (Gly), AGG (Arg) or AAG (Lys)
+    // depending on which two bases are dropped. Position 4 is Ser in the consensus, so no guess
+    // matches.
+    #[test]
+    fn test_align_nt_two_base_insertion_between_two_runs_is_x() {
+        let alignment_nt = assert_frameshift_repaired(
+            b"QVQSGTV",
+            &[4],
+            "CAGGTGCAAAAGGGGGTACCGTG",
+            "QVQXGTV",
+            &[9..14],
+        );
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..9, 9..14, 14..17, 17..20, 20..23]
+        );
+    }
+
+    // No run. True CAG GTG ACC TTC CAG GTG ATC (QVTFQVI); the read gained GT inside ACC and has
+    // no run longer than 2. The frame is repaired at AGTCC (6..11), but no base may be dropped,
+    // so that codon is X.
+    #[test]
+    fn test_align_nt_two_base_insertion_outside_run_is_x() {
+        let alignment_nt = assert_frameshift_repaired(
+            b"QVTFQVI",
+            &[],
+            "CAGGTGAGTCCTTCCAGGTGATC",
+            "QVXFQVI",
+            &[6..11],
+        );
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..11, 11..14, 14..17, 17..20, 20..23]
+        );
+    }
+
     #[test]
     fn test_build_homopoly_mask() {
-        use HomopolyRun::{FourOrMore as Four, None as No, ThreeOrMore as Three};
-        let segments: [(&str, HomopolyRun); 13] = [
+        use HomopolyRun::{FourOrMore as Four, None as No, ThreeOrMore as Three, TwoOrMore as Two};
+        let segments: [(&str, HomopolyRun); 15] = [
             ("AAAA", Four), // run of exactly 4 at the very start
             ("C", No),      // single base between runs
             ("GGG", Three), // exactly 3: short run, not a four-run
             ("T", No),
             ("G", No),
-            ("CCCCC", Four), // longer than the minimum
-            ("GGGG", Four),  // run directly after another run, no base between
-            ("TT", No),
+            ("CCCCC", Four),    // longer than the minimum
+            ("GGGG", Four),     // run directly after another run, no base between
+            ("TT", Two),        // exactly 2: shortest run
             ("ACAC", No),       // alternating, never two alike
             ("GGGGGGGG", Four), // long run
-            ("C", No),
-            ("AAA", Three), // short run directly before the final run
-            ("TTTT", Four), // run of exactly 4 at the very end
+            ("CC", Two),        // two-run directly before a longer run
+            ("AAA", Three),     // short run directly before the final run
+            ("TTTT", Four),     // run of exactly 4
+            ("G", No),
+            ("CC", Two), // run of exactly 2 at the very end
         ];
 
         let query: String = segments.iter().map(|(run, _)| *run).collect();
@@ -1500,10 +1761,10 @@ mod tests {
     // Sequences too short to hold the start and end cases separately
     #[test]
     fn test_build_homopoly_mask_whole_sequence() {
-        use HomopolyRun::{FourOrMore, None as No, ThreeOrMore};
+        use HomopolyRun::{FourOrMore, None as No, ThreeOrMore, TwoOrMore};
         assert_eq!(build_homopoly_mask(""), Vec::<HomopolyRun>::new());
         assert_eq!(build_homopoly_mask("A"), vec![No]);
-        assert_eq!(build_homopoly_mask("AA"), vec![No; 2]);
+        assert_eq!(build_homopoly_mask("AA"), vec![TwoOrMore; 2]);
         assert_eq!(build_homopoly_mask("AAA"), vec![ThreeOrMore; 3]);
         // The whole sequence is one run: it starts and ends at the sequence's ends
         assert_eq!(build_homopoly_mask("AAAA"), vec![FourOrMore; 4]);

@@ -534,19 +534,20 @@ fn frameshifts_from_translation_and_spans(
             continue;
         }
 
-        let is_insertion = codon.len() > 3;
-        let is_deletion = codon.len() < 3;
+        let codon_len = codon.len();
+        let is_insertion = codon_len > 3;
+        let is_deletion = codon_len < 3;
         let is_repaired = translated.chars().nth(idx).unwrap() != 'X';
         if is_insertion {
             frameshifts.push(Frameshift {
                 idx,
-                kind: FrameshiftKind::Insertion(1),
+                kind: FrameshiftKind::Insertion((codon_len - 3) as u8),
                 repaired: is_repaired,
             });
         } else if is_deletion {
             frameshifts.push(Frameshift {
                 idx,
-                kind: FrameshiftKind::Deletion(1),
+                kind: FrameshiftKind::Deletion((3 - codon_len) as u8),
                 repaired: is_repaired,
             });
         }

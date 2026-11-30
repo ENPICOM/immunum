@@ -78,13 +78,7 @@ fn assert_numbered_like(got: &NumberingResult, expected: &NumberingResult, span:
         "domain span in bases"
     );
     assert_eq!(nucleotide(got).strand, Strand::Forward);
-    assert_one_residue_per_position(got);
-}
-
-// Nucleotide input always gives its amino acids and the bases of their codons, one each for
-// every numbered position, the codons in read order within the domain
-#[track_caller]
-fn assert_one_residue_per_position(got: &NumberingResult) {
+    // One amino acid and codon per numbered position, codons in read order
     let residues = &nucleotide(got).translated;
     assert_eq!(residues.chars().count(), got.positions.len(), "{residues}");
     assert_codon_spans(got);
@@ -718,14 +712,12 @@ fn nt_errors_in_two_frameworks_are_both_repaired() {
     );
 }
 
-// TODO: do we need 1nt and 5nt quasi codons?
 
 // Nanopore can miscount a long run by two: two Gs lost from the six over FR1 16-17. Reported as
 // one event of two bases. Next to the run, a skipped position may compete with a second
 // one-base repair, so only the domain as a whole is asserted: numbered from 1 through 128 with
 // its conserved Cys 23, Cys 104 and Trp 118, and spanning the whole read.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_two_bases_lost_in_a_long_run_keep_the_domain_whole() {
     let read: String = deleted(HEAVY_DNA, 42, 2);
     let got = nt(Scheme::IMGT).number(&read).unwrap();
@@ -734,7 +726,10 @@ fn nt_two_bases_lost_in_a_long_run_keep_the_domain_whole() {
         assert!(numbers(&got.positions, number), "{number} isn't numbered");
     }
     assert_eq!((got.query_start, got.query_end), (0, read.len() - 1));
-    assert_one_residue_per_position(&got);
+    // One amino acid and codon per numbered position, codons in read order
+    let residues = &nucleotide(&got).translated;
+    assert_eq!(residues.chars().count(), got.positions.len(), "{residues}");
+    assert_codon_spans(&got);
     assert!(
         got.confidence >= DEFAULT_MIN_CONFIDENCE,
         "{}",
