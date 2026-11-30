@@ -64,19 +64,24 @@ pub(super) fn assert_codon_spans(got: &NumberingResult) {
     }
 }
 
-// `got` is one frameshift of `result`, of `kind`, `repaired` or not, its codon the 2 or 4 bases
-// it consumed and touching bases `near` of the read (one base either side allowed), numbered at
-// one of `positions`
+// `got` is one frameshift of `result`, of `kind`, its codon the 2 or 4 bases it consumed and
+// touching bases `near` of the read (one base either side allowed), numbered at one of
+// `positions`. Its residue is imputed as `imputed` says (`None`: either), and `imputed` agrees with
+// the residue: X exactly when it isn't imputed.
 pub(super) fn assert_frameshift(
     result: &NumberingResult,
     got: &Frameshift,
     kind: FrameshiftKind,
-    repaired: bool,
+    imputed: Option<bool>,
     near: Range<usize>,
     positions: &[Position],
 ) {
     assert_eq!(got.kind, kind, "{got:?}");
-    assert_eq!(got.repaired, repaired, "{got:?}");
+    if let Some(imputed) = imputed {
+        assert_eq!(got.imputed, imputed, "{got:?}");
+    }
+    let residue = nucleotide(result).translated.chars().nth(got.idx);
+    assert_eq!(got.imputed, residue != Some('X'), "{got:?}: residue {residue:?}");
     let span = frameshift_span(result, got);
     let consumed = match kind {
         FrameshiftKind::Deletion(n) => 3 - usize::from(n),

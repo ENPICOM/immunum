@@ -173,7 +173,7 @@ fn assert_run_error_repaired(
         );
     };
     let positions = codon_positions(&clean, run);
-    assert_frameshift(&got, frameshift, kind, true, run_in_read, positions);
+    assert_frameshift(&got, frameshift, kind, Some(true), run_in_read, positions);
 }
 
 // `segment` on nucleotide input: the regions are amino acids, frameshifts repaired, exactly as
@@ -694,7 +694,7 @@ fn nt_errors_in_two_frameworks_are_both_repaired() {
         &got,
         fr1,
         lost,
-        true,
+        Some(true),
         21..25,
         codon_positions(&clean, 21..26),
     );
@@ -702,7 +702,7 @@ fn nt_errors_in_two_frameworks_are_both_repaired() {
         &got,
         fr2,
         lost,
-        true,
+        Some(true),
         127..130,
         codon_positions(&clean, 128..132),
     );
@@ -740,13 +740,13 @@ fn nt_two_bases_lost_in_a_long_run_keep_the_domain_whole() {
     let clean = protein_numbering(HEAVY_PROTEIN, Scheme::IMGT);
     let positions = codon_positions(&clean, 42..48);
     let lost = FrameshiftKind::Deletion(2);
-    assert_frameshift(&got, frameshift, lost, true, 42..46, positions);
+    assert_frameshift(&got, frameshift, lost, Some(true), 42..46, positions);
 }
 
 // An error outside a homopolymer: the A of GAC (Asp 81, FR3) lost, or a T inserted before it.
 // The frame is repaired: one frameshift is reported next to base 217 and everything downstream
 // numbers like the clean protein. Outside a run the residue isn't predicted: that codon is X
-// (so `repaired` is false), every other residue is the clean protein's.
+// (so `imputed` is false), every other residue is the clean protein's.
 #[test]
 fn nt_single_base_error_outside_a_homopolymer_is_repaired() {
     for (read, kind) in [
@@ -761,7 +761,7 @@ fn nt_single_base_error_outside_a_homopolymer_is_repaired() {
             );
         };
         let positions = codon_positions(&clean, 217..218);
-        assert_frameshift(&got, frameshift, kind, false, 217..218, positions);
+        assert_frameshift(&got, frameshift, kind, Some(false), 217..218, positions);
         let mut expected = HEAVY_PROTEIN.to_string();
         expected.replace_range(frameshift.idx..frameshift.idx + 1, "X");
         assert_residues(&got, &expected);
@@ -867,7 +867,7 @@ fn nt_result_with_frameshifts_round_trips_through_json() {
         frameshifts: vec![Frameshift {
             idx: 7,
             kind: FrameshiftKind::Deletion(1),
-            repaired: true,
+            imputed: true,
         }],
         codon_spans: (0..HEAVY_PROTEIN.len()).map(|i| 3 * i..3 * i + 3).collect(),
         translated: HEAVY_PROTEIN.to_string(),
@@ -883,7 +883,7 @@ fn nt_result_with_frameshifts_round_trips_through_json() {
     assert_eq!(frameshift.idx, 7);
     assert_eq!(frameshift.kind, FrameshiftKind::Deletion(1));
     assert_eq!(back.codon_spans[7], 21..24);
-    assert!(frameshift.repaired);
+    assert!(frameshift.imputed);
     assert_eq!(back.translated, HEAVY_PROTEIN);
     assert_eq!(back.sequence, HEAVY_DNA);
 }

@@ -32,10 +32,14 @@ pub enum FrameshiftKind {
 
 #[cfg_attr(feature = "python", pyclass(get_all))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A frameshift found in the read. Every one is repaired: its codon consumed 2 or 4 bases (or
+/// 1 or 5), so the reading frame continues after it.
 pub struct Frameshift {
-    pub idx: usize, //in codon_spans
+    /// Index of the frameshift's codon in `codon_spans`
+    pub idx: usize,
     pub kind: FrameshiftKind,
-    pub repaired: bool, //if it was repaired
+    /// Whether the amino acid at the frameshift's codon was imputed.
+    pub imputed: bool,
 }
 
 #[cfg_attr(feature = "python", pyclass(get_all))]
@@ -537,18 +541,18 @@ fn frameshifts_from_translation_and_spans(
         let codon_len = codon.len();
         let is_insertion = codon_len > 3;
         let is_deletion = codon_len < 3;
-        let is_repaired = translated.chars().nth(idx).unwrap() != 'X';
+        let is_imputed = translated.chars().nth(idx).unwrap() != 'X';
         if is_insertion {
             frameshifts.push(Frameshift {
                 idx,
                 kind: FrameshiftKind::Insertion((codon_len - 3) as u8),
-                repaired: is_repaired,
+                imputed: is_imputed,
             });
         } else if is_deletion {
             frameshifts.push(Frameshift {
                 idx,
                 kind: FrameshiftKind::Deletion((3 - codon_len) as u8),
-                repaired: is_repaired,
+                imputed: is_imputed,
             });
         }
     }

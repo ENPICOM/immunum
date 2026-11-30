@@ -883,7 +883,8 @@ fn assert_confidence_repaired(source: &str, got: &NumberingResult, clean: &Numbe
     );
 }
 
-// The raw read numbers like its clean partner, with one repaired frameshift at its error. The
+// The raw read numbers like its clean partner, with one repaired frameshift at its error, its
+// residue imputed or X (`assert_residues_repaired` says which codons may be X). The
 // clean partner is checked first: on its own it numbers like its translation.
 fn assert_error_repaired(pair: &Pair) {
     let clean = &pair.clean;
@@ -907,7 +908,7 @@ fn assert_error_repaired(pair: &Pair) {
         &got,
         frameshift,
         error.kind,
-        true,
+        None,
         error.in_read.clone(),
         positions,
     );
@@ -974,7 +975,7 @@ fn assert_cdr3_error(pair: &Pair) {
         &got,
         frameshift,
         error.kind,
-        false,
+        None,
         error.in_read.clone(),
         positions,
     );
@@ -1002,11 +1003,6 @@ fn assert_out_of_frame_join(read: &Read, kinds: [FrameshiftKind; 2]) {
     assert!(
         (105..=117).contains(&frameshift_position(&got, frameshift).number),
         "{}: outside the CDR3: {frameshift:?}",
-        read.source
-    );
-    assert_eq!(
-        frameshift.repaired, CDR3_FRAMESHIFTS_ARE_REPAIRED,
-        "{}",
         read.source
     );
     assert_eq!(
@@ -1151,13 +1147,12 @@ fn nt_real_reverse_read_with_an_error_is_repaired() {
         );
     };
     assert_eq!(frameshift.kind, FrameshiftKind::Deletion(1));
-    assert!(frameshift.repaired);
+    assert!(frameshift.imputed);
 }
 
 // A real 454 error with its clean partner, in a mouse read with its leader: a G added to the GGGG
 // over FR1 16-17. Repaired to the clean read's numbering, with one frameshift reported at the run.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_mouse_fr1_16_17_insertion_is_repaired() {
     assert_error_repaired(&MOUSE_FR1_16_17_INSERTION);
 }
@@ -1165,7 +1160,6 @@ fn nt_real_mouse_fr1_16_17_insertion_is_repaired() {
 // A G lost from the GGGG over FR2 48-49, in a read sequenced from the J end: IMGT 48 is the most
 // frequent position of real 454 errors. Repaired to the clean read's numbering.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_fr2_48_49_deletion_is_repaired() {
     assert_error_repaired(&FR2_48_49_DELETION);
 }
@@ -1173,7 +1167,6 @@ fn nt_real_fr2_48_49_deletion_is_repaired() {
 // A G added to the GGGG over FR2 48-49, in a forward read from an FR1 primer into the constant
 // region: the same hotspot as above, the other kind of error and another run. Repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_fr2_48_49_insertion_is_repaired() {
     assert_error_repaired(&FR2_48_49_INSERTION);
 }
@@ -1181,14 +1174,12 @@ fn nt_real_fr2_48_49_insertion_is_repaired() {
 // A C added to the CCC over CDR2 57-58, in a read that starts in FR2: a CDR has a weaker profile,
 // but an error there is still a sequencing error. Repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_cdr2_insertion_is_repaired() {
     assert_error_repaired(&CDR2_INSERTION);
 }
 
 // A C lost from the CCCC over FR3 68-69. Repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_fr3_68_69_deletion_is_repaired() {
     assert_error_repaired(&FR3_68_69_DELETION);
 }
@@ -1196,7 +1187,6 @@ fn nt_real_fr3_68_69_deletion_is_repaired() {
 // A G lost from the GGGG over the J-TRP 118 and 119: next to the CDR3, but repaired, as the
 // synthetic suite has it for the same run
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_j_anchor_deletion_is_repaired() {
     assert_error_repaired(&J_ANCHOR_DELETION);
 }
@@ -1204,7 +1194,6 @@ fn nt_real_j_anchor_deletion_is_repaired() {
 // A G added outside any run, at FR2 45: the repair has to guess which base to drop, so the amino
 // acids may differ around it. Repaired, with one frameshift reported there.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_single_base_insertion_is_repaired() {
     assert_error_repaired(&FR2_45_SINGLE_BASE_INSERTION);
 }
@@ -1291,7 +1280,7 @@ fn nt_real_compensating_errors_are_two_repaired_frameshifts() {
             &got,
             frameshift,
             error.kind,
-            true,
+            None,
             error.in_read.clone(),
             positions,
         );
