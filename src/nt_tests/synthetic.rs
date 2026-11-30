@@ -378,7 +378,6 @@ fn nt_reverse_strand_rna_numbers_like_the_forward_read() {
 // An scFv as DNA, heavy chain, (G4S)3 linker, kappa chain, holds two domains, each numbered as
 // on its own and spanning its own bases
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_scfv_holds_both_domains() {
     let linker = "GGTGGAGGCGGTTCA".repeat(3);
     let scfv = format!("{HEAVY_DNA}{linker}{KAPPA_DNA}");
@@ -845,7 +844,6 @@ fn nt_segment_of_a_reverse_read_is_in_the_domains_orientation() {
 // An scFv's domains each segment into their own bases and amino acids; all regions in order
 // rebuild the read, linker in the kappa domain's prefix
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_segment_domains_of_an_scfv() {
     let linker = "GGTGGAGGCGGTTCA".repeat(3);
     let scfv = format!("{HEAVY_DNA}{linker}{KAPPA_DNA}");

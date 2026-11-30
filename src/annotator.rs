@@ -383,14 +383,13 @@ impl Annotator {
     /// [`Annotator::number`] reports it, or [`SequenceError::DomainTooShort`] when it is confident but
     /// too short and the residues around it hold no domain either.
     pub fn domains(&self, sequence: &str) -> Result<Vec<Domain>, SequenceError> {
-        //TODO: implement
-        if self.nucletide_input {
-            todo!();
-        }
+        let min_seq_len;
         if self.nucletide_input {
             validate_nucleotide_sequence(sequence)?;
+            min_seq_len = MIN_SEQUENCE_LENGTH * 3;
         } else {
             validate_aminoacid_sequence(sequence)?;
+            min_seq_len = MIN_SEQUENCE_LENGTH;
         }
         let best = self.best_domain(sequence)?;
         let best_length = best.query_end + 1 - best.query_start;
@@ -403,21 +402,21 @@ impl Annotator {
                 part.start..domain.query_start,
                 domain.query_end + 1..part.end,
             ] {
-                if side.len() >= MIN_SEQUENCE_LENGTH {
+                if side.len() >= min_seq_len {
                     let next = self.aligned_domain(sequence, side.clone());
                     if next.confidence >= self.min_confidence {
                         found.push((next, side));
                     }
                 }
             }
-            if domain.query_end + 1 - domain.query_start >= MIN_SEQUENCE_LENGTH {
+            if domain.query_end + 1 - domain.query_start >= min_seq_len {
                 domains.push(domain);
             }
         }
         if domains.is_empty() {
             return Err(SequenceError::DomainTooShort {
                 length: best_length,
-                minimum: MIN_SEQUENCE_LENGTH,
+                minimum: min_seq_len,
             });
         }
 
