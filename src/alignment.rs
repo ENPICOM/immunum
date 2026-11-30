@@ -633,12 +633,16 @@ pub fn align_nt(
     let dp_scores = &mut buf.dp_scores[..total];
     let dp_traceback = &mut buf.dp_traceback[..total];
 
-    // Initialize first row: all zeros for scores, gaps in query are free (semi-global)
+    // Initialize first second and third row: all zeros for scores, gaps in query are free (semi-global)
     dp_scores[0] = 0.0;
     dp_traceback[0] = Direction::Match.as_u8();
     for j in 1..stride {
         dp_scores[j] = 0.0;
         dp_traceback[j] = Direction::GapInQuery.as_u8();
+        dp_scores[j + stride] = 0.0;
+        dp_traceback[j + stride] = Direction::GapInQuery.as_u8();
+        dp_scores[j + stride * 2] = 0.0;
+        dp_traceback[j + stride * 2] = Direction::GapInQuery.as_u8();
     }
 
     // Initialize first column: gaps in consensus are free (semi-global)
@@ -660,7 +664,7 @@ pub fn align_nt(
 
     // Fill DP matrix
     DIR_SCORES.with_borrow_mut(|dir_scores| {
-        for row in 1..=query_len {
+        for row in 3..=query_len {
             let curr_row = row * stride;
 
             for column in 1..=cons_len {
@@ -696,13 +700,23 @@ pub fn align_nt(
                     dir_scores.push((f32::NEG_INFINITY, Direction::GapInConsensus));
                 }
 
+                // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
+                // sides of it, so none may step back onto a free start cell:
+                // - `row >= k + 3`: the predecessor row (`row - k`) is not one of rows 0-2. Those
+                //   rows are free at every column so that the leading partial codon (0-2 bases)
+                //   is skipped at no cost; a partial match from them would instead swallow those
+                //   bases as a cheap edge "repair", e.g. CGGG -> R at the IGH 16-17 hotspot.
+                // - `column >= 2`: the predecessor column (`column - 1`) is not column 0, which is
+                //   free at every row (leading bases skipped before consensus position 1).
+
                 // 1nt partial match
-                if row >= 1 {
+                if column >= 2 && row >= 1 + 3 {
                     let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
                     let row_1_back = curr_row - stride;
                     dir_scores.push((
-                        dp_scores[row_1_back + column - 1] + (cons_pos.nt_insertion_penalty * 2.)
-                        + cons_pos.score_for(aa),
+                        dp_scores[row_1_back + column - 1]
+                            + (cons_pos.nt_insertion_penalty * 2.)
+                            + cons_pos.score_for(aa),
                         Direction::MatchPartial1nt,
                     ));
                 } else {
@@ -710,7 +724,7 @@ pub fn align_nt(
                 }
 
                 // 2nt partial match
-                if row >= 2 {
+                if column >= 2 && row >= 2 + 3 {
                     let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
                     let row_2_back = curr_row - 2 * stride;
                     dir_scores.push((
@@ -724,7 +738,7 @@ pub fn align_nt(
                 }
 
                 // 4nt partial match
-                if row >= 4 {
+                if column >= 2 && row >= 4 + 3 {
                     let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
                     let row_4_back = curr_row - 4 * stride;
                     dir_scores.push((
@@ -738,13 +752,13 @@ pub fn align_nt(
                 }
 
                 // 5nt partial match
-                if row >= 5 {
+                if column >= 2 && row >= 5 + 3 {
                     let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
                     let row_5_back = curr_row - 5 * stride;
                     dir_scores.push((
                         dp_scores[row_5_back + column - 1]
-                        + (cons_pos.nt_deletion_penalty * 2.)
-                        + cons_pos.score_for(aa),
+                            + (cons_pos.nt_deletion_penalty * 2.)
+                            + cons_pos.score_for(aa),
                         Direction::MatchPartial5nt,
                     ));
                 } else {
@@ -877,7 +891,7 @@ fn build_traceback_nt(
     let mut row = traceback_end_row;
     let mut column = cons_end;
 
-    while row > 0 && column > 0 {
+    while row >= 3 && column > 0 {
         match Direction::from_u8(dp_traceback[row * stride + column]) {
             Direction::Match => {
                 let pos = &positions[column - 1];

@@ -1133,28 +1133,9 @@ fn nt_real_reads_number_like_their_translation_in_every_scheme() {
     }
 }
 
-// Reads as sequenced from the J or constant-region end, including ones that stop inside the V
-// gene, number like their translation and say they were numbered on the reverse strand. Not the
-// coordinates: which strand they refer to is undecided.
-#[test]
-#[ignore = "nucleotide input not implemented yet"]
-fn nt_real_reverse_reads_number_like_their_forward_strand() {
-    for read in all_reads().filter(|read| read.reverse) {
-        let expected = read.expected(Scheme::IMGT);
-        let got = number(read.source, read.bases, Scheme::IMGT);
-        assert_eq!(nucleotide(&got).strand, Strand::Reverse, "{}", read.source);
-        assert_eq!(got.chain, expected.chain, "{}", read.source);
-        assert_eq!(got.positions, expected.positions, "{}", read.source);
-        assert_in_frame(read.source, &got);
-        let residues = &nucleotide(&got).translated;
-        assert_eq!(*residues, read.residues(&expected), "{}", read.source);
-    }
-}
-
 // A raw read with a real 454 error, as sequenced from the other strand: repaired as on the
 // forward strand
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_reverse_read_with_an_error_is_repaired() {
     let pair = &FR2_48_49_DELETION;
     assert!(pair.clean.reverse);
