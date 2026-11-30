@@ -794,7 +794,6 @@ fn number(source: &str, dna: &str, scheme: Scheme) -> NumberingResult {
 
 // `got` numbers like protein mode's `expected`, its domain spanning bases `span` of the read on
 // the forward strand, with one amino acid per position
-#[track_caller]
 fn assert_numbered_like(
     source: &str,
     got: &NumberingResult,
@@ -825,7 +824,6 @@ fn assert_in_frame(source: &str, got: &NumberingResult) {
 
 // A read numbers exactly like the in-frame translation of its bases: same chain and positions,
 // the domain where protein mode puts it, read in one frame, with the translation's amino acids
-#[track_caller]
 fn assert_numbers_like_its_translation(read: &Read, scheme: Scheme) {
     let source = &format!("{}, {scheme:?}", read.source);
     let expected = read.expected(scheme);
@@ -842,7 +840,6 @@ fn assert_numbers_like_its_translation(read: &Read, scheme: Scheme) {
 // The read's amino acids are the clean ones but at the codons an error touches, where a repair
 // may put an X or rebuild the clean residue. Outside a run the repair can only guess the base, so
 // there, and one codon either side, any amino acid will do.
-#[track_caller]
 fn assert_residues_repaired(
     source: &str,
     got: &str,
@@ -872,7 +869,6 @@ fn assert_residues_repaired(
     }
 }
 
-#[track_caller]
 fn assert_confidence_repaired(source: &str, got: &NumberingResult, clean: &NumberingResult) {
     assert!(
         got.confidence < clean.confidence,
@@ -889,7 +885,6 @@ fn assert_confidence_repaired(source: &str, got: &NumberingResult, clean: &Numbe
 
 // The raw read numbers like its clean partner, with one repaired frameshift at its error. The
 // clean partner is checked first: on its own it numbers like its translation.
-#[track_caller]
 fn assert_error_repaired(pair: &Pair) {
     let clean = &pair.clean;
     assert_numbers_like_its_translation(clean, Scheme::IMGT);
@@ -924,7 +919,6 @@ fn assert_error_repaired(pair: &Pair) {
 
 // Positions 1-104 (the V gene) of protein mode's `expected` are numbered, with its amino acids
 // `residues`
-#[track_caller]
 fn assert_v_gene_numbered_like(
     source: &str,
     got: &NumberingResult,
@@ -951,7 +945,6 @@ fn numbers_118(got: &NumberingResult) -> bool {
 // A frameshift inside the CDR3 is reported where the error is. Not repaired, while
 // `CDR3_FRAMESHIFTS_ARE_REPAIRED` is false: the V gene numbers as in the clean read, FR4 not as
 // if repaired.
-#[track_caller]
 fn assert_cdr3_error(pair: &Pair) {
     if CDR3_FRAMESHIFTS_ARE_REPAIRED {
         return assert_error_repaired(pair);
@@ -990,7 +983,6 @@ fn assert_cdr3_error(pair: &Pair) {
 // A real out-of-frame join: FR4 lies in another frame than the V gene, by one of `kinds`. The
 // read numbers like protein mode numbers its translation in the V gene's frame, up to the Cys
 // 104, and one frameshift is reported inside the CDR3, repaired or not as the CDR3 rule says.
-#[track_caller]
 fn assert_out_of_frame_join(read: &Read, kinds: [FrameshiftKind; 2]) {
     let expected = read.expected(Scheme::IMGT);
     let got = number(read.source, &read.forward(), Scheme::IMGT);
@@ -1027,7 +1019,6 @@ fn assert_out_of_frame_join(read: &Read, kinds: [FrameshiftKind; 2]) {
 
 // An error outside the domain (in the leader, or after FR4) changes nothing: the read numbers like
 // the clean one, its domain where the clean read's is, read in one frame
-#[track_caller]
 fn assert_error_outside_the_domain_changes_nothing(pair: &Pair) {
     let clean = &pair.clean;
     assert_numbers_like_its_translation(clean, Scheme::IMGT);

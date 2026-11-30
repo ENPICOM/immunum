@@ -68,7 +68,6 @@ fn inserted(dna: &str, at: usize, bases: &str) -> String {
 
 // `got` numbers like protein mode's `expected`, its domain spanning bases `span` of the
 // forward read
-#[track_caller]
 fn assert_numbered_like(got: &NumberingResult, expected: &NumberingResult, span: (usize, usize)) {
     assert_eq!(got.chain, expected.chain);
     assert_eq!(got.positions, expected.positions);
@@ -109,7 +108,6 @@ fn codon_positions(clean: &NumberingResult, bases: Range<usize>) -> &[Position] 
 // domain still spanning the whole read, and score below the clean read without falling under
 // the default minimum confidence. Returns the read's numbering and the clean one, for the
 // caller to check the frameshifts.
-#[track_caller]
 fn assert_repaired(
     read: &str,
     clean_dna: &str,
@@ -156,7 +154,6 @@ fn run_insertion(dna: &str, run: Range<usize>) -> (String, FrameshiftKind, Range
 // The base the repair restores (or drops) is the run's own, so the amino acids come back
 // exactly as in the clean protein, and `segment` gives the clean protein's regions while
 // their bases, in `nucleotide`, still rebuild the read.
-#[track_caller]
 fn assert_run_error_repaired(
     read: &str,
     kind: FrameshiftKind,
@@ -182,7 +179,6 @@ fn assert_run_error_repaired(
 // `segment` on nucleotide input: the regions are amino acids, frameshifts repaired, exactly as
 // protein mode cuts `protein`, and `nucleotide` holds each region's bases, which rebuild `dna`
 // (the domain's strand)
-#[track_caller]
 fn assert_segmented(got: &SegmentResult, dna: &str, protein: &str) {
     let expected = Annotator::new(IG_CHAINS, Scheme::IMGT, Some(0.0))
         .unwrap()

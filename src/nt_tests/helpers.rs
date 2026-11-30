@@ -35,7 +35,6 @@ pub(super) fn nucleotide(got: &NumberingResult) -> &NucleotideNumbering {
 
 // `got`'s codons: one per numbered position, in read order, from `query_start` through
 // `query_end`, a frameshift's codon as many bases as its kind says
-#[track_caller]
 pub(super) fn assert_codon_spans(got: &NumberingResult) {
     let spans = &nucleotide(got).codon_spans;
     assert_eq!(spans.len(), got.positions.len(), "one codon per position");
@@ -68,7 +67,6 @@ pub(super) fn assert_codon_spans(got: &NumberingResult) {
 // `got` is one frameshift of `result`, of `kind`, `repaired` or not, its codon the 2 or 4 bases
 // it consumed and touching bases `near` of the read (one base either side allowed), numbered at
 // one of `positions`
-#[track_caller]
 pub(super) fn assert_frameshift(
     result: &NumberingResult,
     got: &Frameshift,
