@@ -740,11 +740,20 @@ pub fn align_nt(
                 // 4nt partial match
                 if column >= 2 && row >= 4 + 3 {
                     let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
+
+                    let imputed = aa != b'X';
+                    let bonus = if imputed {
+                        cons_pos.nt_imputation_bonus_on_homopoly_run
+                    } else {
+                        0.
+                    };
+
                     let row_4_back = curr_row - 4 * stride;
                     dir_scores.push((
                         dp_scores[row_4_back + column - 1]
                             + cons_pos.nt_deletion_penalty
-                            + cons_pos.score_for(aa),
+                            + cons_pos.score_for(aa)
+                            + bonus,
                         Direction::MatchPartial4nt,
                     ));
                 } else {
@@ -754,11 +763,20 @@ pub fn align_nt(
                 // 5nt partial match
                 if column >= 2 && row >= 5 + 3 {
                     let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
+
+                    let imputed = aa != b'X';
+                    let bonus = if imputed {
+                        cons_pos.nt_imputation_bonus_on_homopoly_run * 2.
+                    } else {
+                        0.
+                    };
+
                     let row_5_back = curr_row - 5 * stride;
                     dir_scores.push((
                         dp_scores[row_5_back + column - 1]
                             + (cons_pos.nt_deletion_penalty * 2.)
-                            + cons_pos.score_for(aa),
+                            + cons_pos.score_for(aa)
+                            + bonus,
                         Direction::MatchPartial5nt,
                     ));
                 } else {
@@ -1322,6 +1340,10 @@ mod tests {
         /// The cost of a two-base codon where a homopolymer run is expected: slightly less, so the
         /// repair lands there when several splits translate the same
         const NT_TEST_HOTSPOT_INSERTION_PENALTY: f32 = -3.5;
+        /// The bonus per base for an imputed residue, outside hotspots only, as in build.rs. Smaller
+        /// than the hotspot's 0.5 off the penalty, as the production bonus (1) is smaller than its
+        /// hotspot decrease (8), so an imputing split elsewhere doesn't outscore the hotspot.
+        const NT_TEST_IMPUTATION_BONUS: f32 = 0.25;
 
         let mut scores = [-5.0f32; 26];
         scores[(aa - b'A') as usize] = 10.0;
@@ -1340,6 +1362,11 @@ mod tests {
             nt_deletion_penalty: nt_penalty,
             nt_insertion_penalty: nt_penalty,
             nt_frameshift_confidence_penalty: 1.,
+            nt_imputation_bonus_on_homopoly_run: if in_homopolymer_hotspot {
+                0.
+            } else {
+                NT_TEST_IMPUTATION_BONUS
+            },
         }
     }
 
@@ -1599,21 +1626,17 @@ mod tests {
 
     // Two runs meet inside the codon: it is not known which run gained the base, so the codon is
     // X. The read has AAAAGGGG at 7..15; AAGG at 9..13 gives AGG (Arg) when an A is dropped and
-    // AAG (Lys) when a G is. Position 4 is Ser in the consensus, so neither guess matches and the
-    // split that repairs the frame elsewhere doesn't outscore X.
+    // AAG (Lys) when a G is. Checked on the translation, not a whole alignment: there a codon
+    // beside the junction can take the extra base within one run (CAAA at 6..10 is Gln whichever
+    // A is dropped), an imputed repair that explains the read as well and outscores X.
     #[test]
-    fn test_align_nt_insertion_between_two_runs_is_x() {
-        let alignment_nt = assert_frameshift_repaired(
-            b"QVQSGTV",
-            &[4],
-            "CAGGTGCAAAAGGGGTACCGTG",
-            "QVQXGTV",
-            &[9..13],
-        );
-        assert_eq!(
-            alignment_nt.codon_spans,
-            vec![0..3, 3..6, 6..9, 9..13, 13..16, 16..19, 19..22]
-        );
+    fn test_quasicodon_4nt_between_two_runs_is_x() {
+        let read = "CAGGTGCAAAAGGGGTACCGTG";
+        let mask = build_homopoly_mask(read);
+        assert_eq!(translate_quasicodon_4nt(read.as_bytes(), 9, &mask), b'X');
+        // Within one run every dropped base gives the same codon, so the residue is imputed
+        assert_eq!(translate_quasicodon_4nt(read.as_bytes(), 6, &mask), b'Q');
+        assert_eq!(translate_quasicodon_4nt(read.as_bytes(), 11, &mask), b'G');
     }
 
     // No run. True CAG GTG ACC TTC CAG GTG ATC (QVTFQVI); the read gained a G inside ACC and has
@@ -1707,21 +1730,15 @@ mod tests {
 
     // Two runs meet inside the codon: it is not known which run gained the bases, so the codon is
     // X. The read has AAAAGGGGG at 7..16; AAGGG at 9..14 gives GGG (Gly), AGG (Arg) or AAG (Lys)
-    // depending on which two bases are dropped. Position 4 is Ser in the consensus, so no guess
-    // matches.
+    // depending on which two bases are dropped. Checked on the translation, as for one base above.
     #[test]
-    fn test_align_nt_two_base_insertion_between_two_runs_is_x() {
-        let alignment_nt = assert_frameshift_repaired(
-            b"QVQSGTV",
-            &[4],
-            "CAGGTGCAAAAGGGGGTACCGTG",
-            "QVQXGTV",
-            &[9..14],
-        );
-        assert_eq!(
-            alignment_nt.codon_spans,
-            vec![0..3, 3..6, 6..9, 9..14, 14..17, 17..20, 20..23]
-        );
+    fn test_quasicodon_5nt_between_two_runs_is_x() {
+        let read = "CAGGTGCAAAAGGGGGTACCGTG";
+        let mask = build_homopoly_mask(read);
+        assert_eq!(translate_quasicodon_5nt(read.as_bytes(), 9, &mask), b'X');
+        // Within one run every dropped pair gives the same codon, so the residue is imputed
+        assert_eq!(translate_quasicodon_5nt(read.as_bytes(), 6, &mask), b'Q');
+        assert_eq!(translate_quasicodon_5nt(read.as_bytes(), 11, &mask), b'G');
     }
 
     // No run. True CAG GTG ACC TTC CAG GTG ATC (QVTFQVI); the read gained GT inside ACC and has

@@ -55,6 +55,10 @@ const NT_BASE_GAPE_INSERTION_DECREASE_IN_HOMOPOLYMER_HOTSPOTS: f32 = 8.;
 // When repairing a frameshift we should have lower confidence matching the residue to consensus.
 const NT_FRAMESHIFT_CONFIDENCE_PENALTY: f32 = 1.5;
 
+// If we impute a residue from homopoly run we add fixed bonus to incentivize the aligner.
+// Only applies to 4nt and 5nt quasicodons
+const NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN: f32 = 1.;
+
 // BLOSUM62 matrix (20x20 for standard amino acids)
 const BLOSUM62: [[i8; 20]; 20] = [
     [
@@ -184,6 +188,7 @@ struct PositionScores {
     nt_deletion_penalty: f32,
     nt_insertion_penalty: f32,
     nt_frameshift_confidence_penalty: f32,
+    nt_imputation_bonus_on_homopoly_run: f32,
 }
 
 struct PositionData {
@@ -283,8 +288,8 @@ fn write_scoring_matrix(
         let max_score = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let counts_for_confidence = pos_data.occupancy > 0.9;
 
-        let (nt_deletion_penalty, nt_insertion_penalty) =
-            calculate_nt_penalties(chain, pos_data.position, gap_penalty, insertion_penalty);
+        let (nt_deletion_penalty, nt_insertion_penalty, nt_imputation_bonus_on_homopoly_run) =
+            calculate_nt_scores(chain, pos_data.position, gap_penalty, insertion_penalty);
 
         position_scores.push(PositionScores {
             position: pos_data.position,
@@ -296,6 +301,7 @@ fn write_scoring_matrix(
             nt_deletion_penalty,
             nt_insertion_penalty,
             nt_frameshift_confidence_penalty: NT_FRAMESHIFT_CONFIDENCE_PENALTY,
+            nt_imputation_bonus_on_homopoly_run,
         });
     }
 
@@ -455,21 +461,24 @@ fn is_in_homopolymer_hotspot(chain: &str, position: u32) -> bool {
     }
 }
 
-fn calculate_nt_penalties(
+fn calculate_nt_scores(
     chain: &str,
     position: u32,
     gap_penalty: f32,
     insertion_penalty: f32,
-) -> (f32, f32) {
-    let decrease_penality = if is_in_homopolymer_hotspot(chain, position) {
-        NT_BASE_GAPE_INSERTION_DECREASE_IN_HOMOPOLYMER_HOTSPOTS
+) -> (f32, f32, f32) {
+    // If we have discount in homopolymer hotspot we should not have bonus for homopoly run imputation
+    let (decrease_penality, imputation_bonus) = if is_in_homopolymer_hotspot(chain, position) {
+        (NT_BASE_GAPE_INSERTION_DECREASE_IN_HOMOPOLYMER_HOTSPOTS, 0.)
     } else {
-        0.
+        (0., NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN)
     };
+
     (
         (gap_penalty * NT_BASE_GAP_PENALTY_MULTIPLIER).min(NT_INDEL_PENALTY_CAP)
             + decrease_penality,
         (insertion_penalty * NT_BASE_INSERTION_PENALTY_MULTIPLIER).min(NT_INDEL_PENALTY_CAP)
             + decrease_penality,
+        imputation_bonus,
     )
 }

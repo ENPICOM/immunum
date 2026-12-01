@@ -41,7 +41,10 @@ pub struct PositionScores {
     /// Penalty for inserting 1 nt to repair frameshift
     pub nt_insertion_penalty: f32,
     /// Penalty to confidence when matching repaired residue from frameshift
-    pub nt_frameshift_confidence_penalty:f32
+    pub nt_frameshift_confidence_penalty: f32,
+    /// Bonus to score when imputing residue from homopoly run per nt
+    /// Only applies to 4nt and 5nt quasicodons
+    pub nt_imputation_bonus_on_homopoly_run: f32,
 }
 
 impl PositionScores {
