@@ -9,8 +9,9 @@
 //! only. Each read's chain and CDR3 are written down, and `nt_real_fixtures_are_valid` checks them,
 //! and where each error lies, in protein mode.
 //!
-//! Two rules are provisional, pending review, and each is decided in one place:
-//! `CDR3_FRAMESHIFTS_ARE_REPAIRED` and `assert_error_in_the_first_codons_repaired`.
+//! Every frameshift is repaired: the reading frame continues after it, anywhere in the domain,
+//! the CDR3 included. Not every one is imputed: its residue is rebuilt from a homopolymer run, or
+//! is X.
 
 use super::helpers::{
     assert_frameshift, frameshift_position, nt, nucleotide, protein_numbering, translate,
@@ -84,21 +85,6 @@ fn on_the_domains_strand(bases: &str, reverse: bool) -> String {
     } else {
         bases.to_string()
     }
-}
-
-/// PROVISIONAL, pending review: a frameshift inside the CDR3 is reported but not repaired, as
-/// `nt_frameshift_inside_cdr3_is_not_repaired` has it for synthetic reads. In one read a sequencing
-/// error there can't be told from an out-of-frame join. Set this to true to repair it like any other
-/// sequencing error (X allowed at its codon); the out-of-frame joins then expect a repair too.
-const CDR3_FRAMESHIFTS_ARE_REPAIRED: bool = false;
-
-/// PROVISIONAL, pending review: a frameshift in the first few codons of the domain, such as an indel
-/// from the primer, is reported and repaired (X allowed at its codon), so that the rest of the read
-/// numbers as the clean read does. The alternative would be a domain that starts after the error.
-/// This is the one place that decides it.
-#[track_caller]
-fn assert_error_in_the_first_codons_repaired(pair: &Pair) {
-    assert_error_repaired(pair);
 }
 
 // Clean single-cell contigs: 5'UTR, leader, V(D)J and constant region, forward strand
@@ -260,7 +246,7 @@ const FR3_68_69_DELETION: Pair = Pair {
 // Bonsignori_2016 (454): ENA SRR3106533, raw read SRR3106533.1081; clean partner OAS
 // SRR3106533_Heavy_Bulk, row 1256 (seen 9 times). IGHV1-2*02, numbered 17-128 in protein mode.
 // A G lost from the GGGG over IMGT 118-119, codon 93 of 103: the J-TRP 118 run, next to the
-// CDR3 but repaired, as in the synthetic suite.
+// CDR3.
 const J_ANCHOR_DELETION: Pair = Pair {
     read: "CTTACCTGAGGAGACGGTGACCAGGGTTCCCGGGCCCAGTAGCCGTAACCATAGTTGTCACCCCTTCTCGCACAGTAATAAACGGCCGTGTCGTCAGATCCCAGCCTGCTCAGCTCCATGTAGATTGTGCTGATGGACGTGTCCCTGGTCATGGTGACCCTGCCCTGAAACTTCTGTGCATAGTTTGTGGCACCAGTGTTAGAGTTGATCCATCCCATCCACTCAAGCCCTTGTCCAGGGGCCTGTCGCACCCAGTGCAGATAGTAGGCGGTGAAGGTATATCCAGAAGCCTTGCAGGAGACCTTCACTGAGGCC",
     clean: Read {
@@ -943,47 +929,11 @@ fn numbers_118(got: &NumberingResult) -> bool {
     got.positions.iter().any(|p| p.number == 118)
 }
 
-// A frameshift inside the CDR3 is reported where the error is. Not repaired, while
-// `CDR3_FRAMESHIFTS_ARE_REPAIRED` is false: the V gene numbers as in the clean read, FR4 not as
-// if repaired.
-fn assert_cdr3_error(pair: &Pair) {
-    if CDR3_FRAMESHIFTS_ARE_REPAIRED {
-        return assert_error_repaired(pair);
-    }
-    let clean = &pair.clean;
-    assert_numbers_like_its_translation(clean, Scheme::IMGT);
-    let expected = clean.expected(Scheme::IMGT);
-    let (start, _) = clean.span(&expected);
-    let read = pair.forward();
-    let error = one_base_error(&read, &clean.forward());
-    let got = number(clean.source, &read, Scheme::IMGT);
-    assert_v_gene_numbered_like(clean.source, &got, &expected, &clean.residues(&expected));
-    assert!(
-        !numbers_118(&got),
-        "{}: FR4 numbered as if repaired",
-        clean.source
-    );
-    let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
-        panic!(
-            "{}: one frameshift expected: {:?}",
-            clean.source,
-            nucleotide(&got).frameshifts
-        );
-    };
-    let positions = codon_positions(&expected, start, &error.in_clean);
-    assert_frameshift(
-        &got,
-        frameshift,
-        error.kind,
-        None,
-        error.in_read.clone(),
-        positions,
-    );
-}
-
 // A real out-of-frame join: FR4 lies in another frame than the V gene, by one of `kinds`. The
 // read numbers like protein mode numbers its translation in the V gene's frame, up to the Cys
-// 104, and one frameshift is reported inside the CDR3, repaired or not as the CDR3 rule says.
+// 104, and one frameshift is reported inside the CDR3 and repaired like a sequencing error: FR4
+// is numbered in its own frame. A single read can't tell the two apart, so the frameshift is the
+// only sign that the read may not be productive.
 fn assert_out_of_frame_join(read: &Read, kinds: [FrameshiftKind; 2]) {
     let expected = read.expected(Scheme::IMGT);
     let got = number(read.source, &read.forward(), Scheme::IMGT);
@@ -1005,12 +955,7 @@ fn assert_out_of_frame_join(read: &Read, kinds: [FrameshiftKind; 2]) {
         "{}: outside the CDR3: {frameshift:?}",
         read.source
     );
-    assert_eq!(
-        numbers_118(&got),
-        CDR3_FRAMESHIFTS_ARE_REPAIRED,
-        "{}: FR4",
-        read.source
-    );
+    assert!(numbers_118(&got), "{}: FR4 not numbered", read.source);
 }
 
 // An error outside the domain (in the leader, or after FR4) changes nothing: the read numbers like
@@ -1198,53 +1143,72 @@ fn nt_real_single_base_insertion_is_repaired() {
     assert_error_repaired(&FR2_45_SINGLE_BASE_INSERTION);
 }
 
-// A real sequencing error inside the CDR3, a T lost from the TTTT over 114-115: reported, and
-// repaired or not as `CDR3_FRAMESHIFTS_ARE_REPAIRED` says (provisional)
+// A real sequencing error inside the CDR3, a T lost from the TTTT over 114-115: repaired like an
+// error anywhere else
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_cdr3_deletion_is_reported() {
-    assert_cdr3_error(&CDR3_DELETION);
+    assert_error_repaired(&CDR3_DELETION);
 }
 
-// The other kind inside the CDR3, a G added to the GGG at 110, in a forward read: reported, and
-// repaired or not as `CDR3_FRAMESHIFTS_ARE_REPAIRED` says (provisional)
+// The other kind inside the CDR3, a G added to the GGG at 110, in a forward read: repaired like
+// an error anywhere else
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_cdr3_insertion_is_reported() {
-    assert_cdr3_error(&CDR3_INSERTION);
+    assert_error_repaired(&CDR3_INSERTION);
 }
 
 // An error in the first codons of the domain, where the read starts inside the V gene: a T lost
 // outside any run at FR1 21, the fifth codon of a read that starts at 17, in the FR1 primer's
-// region. Repaired, as `assert_error_in_the_first_codons_repaired` decides (provisional).
+// region. Repaired.
+//
+// Ignored: an edge case the current implementation can't handle. The residues before the error
+// can't be recovered. No frameshift is reported: the read is numbered 17-128 like the clean read,
+// but 17-21 are read in the frame that follows the error, as GLSEG instead of ASVKV. Only
+// 17-21 differ between the two alignments (IGH matrix scores):
+//
+//   no repair, from base 0:  GGC CTC AGT GAA GGC | TCC ...
+//                             G   L   S   E   G  |  S
+//                           1.19 -1.69 -2.00 0.33 -3.93       = -6.10
+//   repair, from base 1:     GCC TCA GTG AAG GC  | TCC ...
+//                             A   S   V   K   X  |  S
+//                           0.77 3.08 1.98 2.48 -4.00 -13.73  = -9.42 (2-base codon -13.73)
+//
+// Four codons in the right frame gain 10.5, short of the 13.73 a repair costs outside a run. A
+// cheaper repair would fix this read, but repairs would then collect in the CDRs, where a weak
+// consensus can't resist them. An error outside a run needs more codons before it to pay for
+// its repair; at a hotspot it doesn't, see `nt_real_homopolymer_error_near_the_read_start_is_repaired`.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
+#[ignore = "an error outside a run in the first codons isn't repaired: residues before it are read in the wrong frame"]
 fn nt_real_primer_deletion_at_fr1_21_is_repaired() {
-    assert_error_in_the_first_codons_repaired(&PRIMER_FR1_21_DELETION);
+    assert_error_repaired(&PRIMER_FR1_21_DELETION);
 }
 
 // An Illumina read that starts at CDR1 27, with a C added next to a C at 29, its third codon,
-// next to the primer. Repaired, as `assert_error_in_the_first_codons_repaired` decides
-// (provisional).
+// next to the primer. Repaired.
+//
+// Ignored: an edge case the current implementation can't handle. The residues before the error
+// can't be recovered. Unlike the FR1 21 read above, the base is added rather than lost, and it
+// lies in the CDR1, the third codon of the read. There the consensus barely tells the frames
+// apart: 27-28 in the right frame gain only 3.4 over the wrong one, against at least 16 for a
+// repair (a 4-base codon outside a run, -12, and X). The read is numbered 27-128 like the clean
+// read, with no frameshift, and 27-29 read in the wrong frame, as VSP instead of RIA. The wrong
+// frame even scores a higher confidence than the clean read: 0.783 against 0.775.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
+#[ignore = "an error outside a run in the first codons isn't repaired: residues before it are read in the wrong frame"]
 fn nt_real_primer_insertion_at_cdr1_29_is_repaired() {
-    assert_error_in_the_first_codons_repaired(&PRIMER_CDR1_29_INSERTION);
+    assert_error_repaired(&PRIMER_CDR1_29_INSERTION);
 }
 
 // A homopolymer error next to the primer: a C lost from the CCCC over FR2 45-46, the fifth codon
-// of a read that starts at 41. Repaired, as `assert_error_in_the_first_codons_repaired` decides
-// (provisional).
+// of a read that starts at 41. Repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_homopolymer_error_near_the_read_start_is_repaired() {
-    assert_error_in_the_first_codons_repaired(&NEAR_START_FR2_45_46_DELETION);
+    assert_error_repaired(&NEAR_START_FR2_45_46_DELETION);
 }
 
 // A G lost in the leader of a mouse read, 21 bases before codon 1: outside the domain, it changes
 // nothing but where the domain starts
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_leader_deletion_changes_nothing() {
     assert_error_outside_the_domain_changes_nothing(&LEADER_DELETION);
 }
@@ -1252,7 +1216,6 @@ fn nt_real_leader_deletion_changes_nothing() {
 // A G lost two bases after codon 128, in the J primer at the start of a read sequenced from the J
 // end: outside the domain, it changes nothing, even that close to FR4
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_deletion_after_fr4_changes_nothing() {
     assert_error_outside_the_domain_changes_nothing(&AFTER_FR4_DELETION);
 }
@@ -1260,8 +1223,26 @@ fn nt_real_deletion_after_fr4_changes_nothing() {
 // Two errors that cancel out, a base added at FR2 42 and one lost at 47: the read is in frame
 // overall, so OAS kept it, but the codons between are garbled. Both are reported, in read order,
 // and repaired to the clean read's numbering.
+//
+// Ignored: an edge case the current implementation can't handle. Neither error is in a run of 4
+// or more, so neither repair can impute its residue, and only three codons between them (43-45)
+// are read right. No frameshift is reported: the read is numbered 16-128 like the clean read,
+// with 42-47 read a base early, as DPAARR instead of IRQPAG. Only 42-47 differ between the two
+// alignments (IGH matrix scores):
+//
+//   no repair:  GAT CCG GCA GCC CGC CGG              = -8.92
+//                D   P   A   A   R   R
+//              -3.00 -1.74 -1.00 1.51 -1.82 -1.87
+//   repair:     GATC CGG CAG CCC GC  CGG             = -21.12
+//                X    R   Q   P   X   R
+//              -4.00 4.22 5.00 0.70 -4.00 -1.87
+//              -12.00 (4-base codon)  -9.17 (2-base codon at the 45-46 hotspot)
+//
+// Even free repairs would win by only 9, since both repaired codons are X; the indels cost
+// 21.17. Each would have to cost under about 4.5, and repairs that cheap would collect in the
+// CDRs. Confidence still drops, from 0.83 to 0.76.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
+#[ignore = "two errors outside runs this close aren't repaired: the codons between are read in the wrong frame"]
 fn nt_real_compensating_errors_are_two_repaired_frameshifts() {
     let pair = &COMPENSATING_PAIR;
     let clean = &pair.clean;
@@ -1299,10 +1280,8 @@ fn nt_real_compensating_errors_are_two_repaired_frameshifts() {
 }
 
 // A Kymouse read (human genes, naive B cell) joined out of frame, without a stop codon: FR4 lies a
-// base short of the V gene's frame. Reported inside the CDR3, and repaired or not as
-// `CDR3_FRAMESHIFTS_ARE_REPAIRED` says (provisional).
+// base short of the V gene's frame. Reported inside the CDR3 and repaired.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_out_of_frame_join_is_reported() {
     let kinds = [FrameshiftKind::Deletion(1), FrameshiftKind::Insertion(2)];
     assert_out_of_frame_join(&KYMOUSE_OUT_OF_FRAME, kinds);
@@ -1312,7 +1291,6 @@ fn nt_real_out_of_frame_join_is_reported() {
 // into a stop codon after the join. The stop doesn't change the answer: reported inside the CDR3,
 // as above.
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_out_of_frame_join_with_a_stop_is_reported() {
     let kinds = [FrameshiftKind::Insertion(1), FrameshiftKind::Deletion(2)];
     assert_out_of_frame_join(&KYMOUSE_OUT_OF_FRAME_WITH_STOP, kinds);
@@ -1321,14 +1299,12 @@ fn nt_real_out_of_frame_join_with_a_stop_is_reported() {
 // An in-frame join with two stop codons in the CDR3: kept, read as X, and not avoided by
 // inventing frameshifts
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_in_frame_stop_codons_are_kept() {
     assert_numbers_like_its_translation(&KYMOUSE_IN_FRAME_STOP, Scheme::IMGT);
 }
 
 // A single N inside a framework codon, and a run of 25 Ns across FR3: read as X, in frame
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_ambiguous_bases_number_like_their_translation() {
     for read in AMBIGUOUS_BASES {
         assert_numbers_like_its_translation(read, Scheme::IMGT);
@@ -1338,7 +1314,6 @@ fn nt_real_ambiguous_bases_number_like_their_translation() {
 // Reads that cover part of the domain: from FR1 16 (sequenced from the J end), from CDR2 to
 // inside FR4 (mouse), and from FR3 to inside the CDR3 (151 bases)
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_partial_reads_number_like_their_translation() {
     for read in PARTIAL {
         assert_numbers_like_its_translation(read, Scheme::IMGT);
@@ -1348,7 +1323,6 @@ fn nt_real_partial_reads_number_like_their_translation() {
 // Rabbit and rhesus macaque, and a bactrian camel VHH (whose closest consensus species is
 // alpaca); mouse and rat are among the full-length reads
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_reads_of_other_species_number_like_their_translation() {
     for read in OTHER_SPECIES {
         assert_numbers_like_its_translation(read, Scheme::IMGT);
@@ -1357,7 +1331,6 @@ fn nt_real_reads_of_other_species_number_like_their_translation() {
 
 // A whole codon inserted, and one deleted, by somatic mutation keep the frame: no frameshift
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_codon_indels_are_not_frameshifts() {
     for read in CODON_INDELS {
         assert_numbers_like_its_translation(read, Scheme::IMGT);
@@ -1367,7 +1340,6 @@ fn nt_real_codon_indels_are_not_frameshifts() {
 // A kappa chain 582 bases into a 996-base read of cloning vector (restriction sites on either
 // side), a heavy chain at 67% V identity, and a 28-residue CDR3: no frameshift invented
 #[test]
-#[ignore = "nucleotide input not implemented yet"]
 fn nt_real_odd_reads_number_like_their_translation() {
     for read in ODD {
         assert_numbers_like_its_translation(read, Scheme::IMGT);

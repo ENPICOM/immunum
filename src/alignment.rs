@@ -789,7 +789,17 @@ pub fn align_nt(
                 dp_scores[curr_row + column] = best_score;
                 dp_traceback[curr_row + column] = best_dir.as_u8();
 
-                if best_score > row_max_score[row] {
+                // Frameshifts at the end of domain do not make sense
+                // The alignment cannot end on a frameshift (or begin with)
+                // row_best_column is used to find best cell to end alignment
+                let partial = matches!(
+                    best_dir,
+                    Direction::MatchPartial1nt
+                        | Direction::MatchPartial2nt
+                        | Direction::MatchPartial4nt
+                        | Direction::MatchPartial5nt
+                );
+                if best_score > row_max_score[row] && !partial {
                     row_max_score[row] = best_score;
                     row_best_column[row] = column;
                 }
@@ -803,7 +813,7 @@ pub fn align_nt(
     // Pinned with J_MOTIF_BONUS in build.rs: at 35 the bovine ultralong CDR3 (4k3e,
     // `test_ultralong_cdr3_is_not_clipped`) is clipped before its FR4, and at 48 the lambda chain in
     // the Python tests numbered as kappa keeps the constant region's VGQPKA as FR4.
-    const SUFFIX_CLIP_THRESHOLD: f32 = 42.0;
+    const SUFFIX_CLIP_THRESHOLD: f32 = 38.0;
 
     // When we are clipping the nt sequence we do not know which of the last 3 nts
     // will have the best score. We consider 3 positions for default end.
