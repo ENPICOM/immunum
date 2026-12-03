@@ -110,6 +110,11 @@ assert domains["cdr3"].to_list() == ["AREGTTGKPIGAFAH", "QQHYTTPPT", "AREGTTGKPI
   them paired sequences), where materialising every field would take about 10 times longer.
 - Pass only the chains you expect: each chain is one more alignment per sequence.
 - Use `pl.scan_*` and `.collect(engine="streaming")` for data larger than memory.
+- The `numbering` field is the large one: it holds two short strings per residue, about 4 KB per
+  sequence in memory. If you only need regions, `segment` is much smaller.
+- When streaming the full `number` output to Parquet, pass a smaller `row_group_size` to
+  `sink_parquet`, such as `16_384`. The sink keeps several row groups in flight, 122,880 rows each by
+  default, which at 4 KB a row is several GB.
 
 ## Errors
 
