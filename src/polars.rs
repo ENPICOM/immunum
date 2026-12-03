@@ -1,6 +1,7 @@
 use crate::annotator::{per_domain, Annotator, NumberingResult, SegmentResult};
 use crate::error::SequenceError;
 use crate::numbering::SEGMENT_NAMES;
+use crate::types::Position;
 use polars::prelude::*;
 use polars_arrow::bitmap::MutableBitmap;
 use polars_arrow::offset::Offsets;
@@ -9,6 +10,7 @@ use polars_core::POOL;
 use pyo3_polars::derive::polars_expr;
 use pyo3_polars::PolarsAllocator;
 use serde::{Deserialize, Deserializer, Serialize};
+use std::io::Write;
 
 #[global_allocator]
 static ALLOC: PolarsAllocator = PolarsAllocator::new();
@@ -98,31 +100,31 @@ fn number_domains_class_struct_expr(
     number_domains_series(inputs[0].str()?, kwargs.annotator)
 }
 
-// A numbering, with its positions and residues formatted for the output columns
-struct NumberedRow {
+// A numbering and the sequence it numbered. Its positions and residues go straight into the output
+// columns: a `String` per residue here cost more memory than the columns themselves.
+struct NumberedRow<'a> {
     result: NumberingResult,
-    positions: Vec<String>,
-    residues: Vec<String>,
+    sequence: &'a str,
 }
 
-impl NumberedRow {
-    // `result` numbered `sequence`
-    fn new(result: NumberingResult, sequence: &str) -> Self {
-        let (positions, residues) = result
-            .residues(sequence)
+impl NumberedRow<'_> {
+    fn residues(&self) -> impl Iterator<Item = (&Position, char)> {
+        self.result
+            .residues(self.sequence)
             .expect("`result` numbered `sequence`")
-            .map(|(pos, ch)| (pos.to_string(), ch.to_string()))
-            .unzip();
-        Self {
-            result,
-            positions,
-            residues,
-        }
     }
 }
 
 // One numbering struct: the numbering, or the error that took its place
-type Numbering = Result<NumberedRow, SequenceError>;
+type Numbering<'a> = Result<NumberedRow<'a>, SequenceError>;
+
+// `position` as text, written into `buf` rather than a new `String`
+fn format_position<'b>(position: &Position, buf: &'b mut [u8; 8]) -> &'b str {
+    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+    write!(cursor, "{position}").expect("a position fits in 8 bytes");
+    let len = cursor.position() as usize;
+    std::str::from_utf8(&buf[..len]).expect("a formatted position is UTF-8")
+}
 
 // One numbering struct per sequence
 fn numbering_series(ca: &StringChunked, annotator: Annotator) -> PolarsResult<Series> {
@@ -132,10 +134,10 @@ fn numbering_series(ca: &StringChunked, annotator: Annotator) -> PolarsResult<Se
             .par_iter()
             .map_with(annotator, |ann, opt_v| {
                 let value = (*opt_v)?;
-                Some(
-                    ann.number(value)
-                        .map(|result| NumberedRow::new(result, value)),
-                )
+                Some(ann.number(value).map(|result| NumberedRow {
+                    result,
+                    sequence: value,
+                }))
             })
             .collect()
     });
@@ -150,7 +152,10 @@ fn number_domains_series(ca: &StringChunked, annotator: Annotator) -> PolarsResu
             ann.number_domains(value).map(|results| {
                 results
                     .into_iter()
-                    .map(|result| NumberedRow::new(result, value))
+                    .map(|result| NumberedRow {
+                        result,
+                        sequence: value,
+                    })
                     .collect()
             })
         },
@@ -160,10 +165,10 @@ fn number_domains_series(ca: &StringChunked, annotator: Annotator) -> PolarsResu
 
 // A list per sequence of one struct per domain, or of a single error struct for a sequence that
 // can't be searched. `domains` finds a sequence's domains; `structs` turns them into structs.
-fn domains_series<D: Send>(
-    ca: &StringChunked,
+fn domains_series<'a, D: Send>(
+    ca: &'a StringChunked,
     annotator: Annotator,
-    domains: impl Fn(&Annotator, &str) -> crate::Result<Vec<D>, SequenceError> + Send + Sync,
+    domains: impl Fn(&Annotator, &'a str) -> crate::Result<Vec<D>, SequenceError> + Send + Sync,
     structs: impl Fn(PlSmallStr, &[Option<Result<D, SequenceError>>]) -> PolarsResult<Series>,
 ) -> PolarsResult<Series> {
     let len = ca.len();
@@ -220,13 +225,24 @@ fn numbering_struct(name: PlSmallStr, rows: &[Option<Numbering>]) -> PolarsResul
         .iter()
         .flatten()
         .flatten()
-        .map(|row| row.positions.len())
+        .map(|row| row.result.positions.len())
         .sum();
     let mut positions = StringChunkedBuilder::new("position".into(), numbered_residues);
     let mut residues = StringChunkedBuilder::new("residue".into(), numbered_residues);
-    for row in rows.iter().flatten().flatten() {
-        row.positions.iter().for_each(|p| positions.append_value(p));
-        row.residues.iter().for_each(|r| residues.append_value(r));
+    let mut offsets = Offsets::<i64>::with_capacity(len);
+    let mut numbered = MutableBitmap::with_capacity(len);
+    let (mut position_buf, mut residue_buf) = ([0; 8], [0; 4]);
+    for row in rows {
+        let mut row_residues = 0;
+        if let Some(Ok(row)) = row {
+            for (position, residue) in row.residues() {
+                positions.append_value(format_position(position, &mut position_buf));
+                residues.append_value(residue.encode_utf8(&mut residue_buf));
+                row_residues += 1;
+            }
+        }
+        offsets.try_push(row_residues)?;
+        numbered.push(matches!(row, Some(Ok(_))));
     }
     let flat = StructChunked::from_series(
         "".into(),
@@ -242,8 +258,6 @@ fn numbering_struct(name: PlSmallStr, rows: &[Option<Numbering>]) -> PolarsResul
     let mut chain = StringChunkedBuilder::new("chain".into(), len);
     let mut scheme = StringChunkedBuilder::new("scheme".into(), len);
     let mut confidence = PrimitiveChunkedBuilder::<Float32Type>::new("confidence".into(), len);
-    let mut offsets = Offsets::<i64>::with_capacity(len);
-    let mut numbered = MutableBitmap::with_capacity(len);
     let mut query_start = PrimitiveChunkedBuilder::<UInt32Type>::new("query_start".into(), len);
     let mut query_end = PrimitiveChunkedBuilder::<UInt32Type>::new("query_end".into(), len);
     let mut error = StringChunkedBuilder::new("error".into(), len);
@@ -254,8 +268,6 @@ fn numbering_struct(name: PlSmallStr, rows: &[Option<Numbering>]) -> PolarsResul
                 chain.append_value(row.result.chain.to_string());
                 scheme.append_value(row.result.scheme.to_string());
                 confidence.append_value(row.result.confidence);
-                offsets.try_push(row.positions.len())?;
-                numbered.push(true);
                 query_start.append_value(row.result.query_start as u32);
                 query_end.append_value(row.result.query_end as u32);
                 error.append_null();
@@ -265,8 +277,6 @@ fn numbering_struct(name: PlSmallStr, rows: &[Option<Numbering>]) -> PolarsResul
                 chain.append_null();
                 scheme.append_null();
                 confidence.append_null();
-                offsets.try_push(0)?;
-                numbered.push(false);
                 query_start.append_null();
                 query_end.append_null();
                 let e = row.as_ref().and_then(|r| r.as_ref().err());
