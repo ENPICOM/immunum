@@ -13,3 +13,15 @@ occupancy and region labels, plus `germlines.tsv` with the alleles used. The met
 ```bash
 uv run --no-sync python -m scripts.generate_consensus
 ```
+
+## generate_imgt3d_fixtures.py
+
+Builds the IMGT-numbering reference set in `fixtures/imgt3d/` from IMGT/3Dstructure-DB, IMGT's own numbering of
+the IG and TR structures in the PDB. It downloads IMGT's numbering files, the PDB SEQRES sequences and each
+chain's source organism into `.cache/imgt3d/`, keeps every V domain that IMGT numbers completely and that sits
+in one piece in its chain's SEQRES sequence, and splits the unique domains into dev and test halves by CDR3.
+The inputs' checksums and the number of domains dropped for each reason are written to `manifest.json`.
+
+```bash
+uv run --no-sync python -m scripts.generate_imgt3d_fixtures
+```
