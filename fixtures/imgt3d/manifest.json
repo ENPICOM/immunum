@@ -1,0 +1,43 @@
+{
+  "imgt_release": "202648-1",
+  "inputs": {
+    "IMGT3DNumComp.tgz": {
+      "url": "https://www.imgt.org/download/3Dstructure-DB/IMGT3DNumComp.tgz",
+      "sha256": "e79845e2a2fbe83474c8669b3891ee7a6127f76a3aacf3e9abed9f89999ed1e5"
+    },
+    "pdb_seqres.txt.gz": {
+      "url": "https://files.wwpdb.org/pub/pdb/derived_data/pdb_seqres.txt.gz",
+      "sha256": "a470607a2eebdb8982139370882dad8abf1a82861a89ab0508ed938956a577c9"
+    },
+    "species.json": {
+      "url": "https://data.rcsb.org/graphql",
+      "sha256": "8315c0e8861296f0f77046402e6513f7c8a6184b17ea7782fa75537bf70d73c2"
+    }
+  },
+  "v_domains_read": 19282,
+  "dropped": {
+    "IMGT numbers the same sequence differently": 193,
+    "chain not in SEQRES": 334,
+    "duplicate sequence": 10693,
+    "fragment (domain rows interleaved with another type)": 504,
+    "not contiguous in SEQRES (unobserved or modified residues)": 922,
+    "occurs twice in SEQRES": 2,
+    "residue without IMGT number": 127
+  },
+  "kept": {
+    "A_dev": 131,
+    "A_test": 127,
+    "B_dev": 122,
+    "B_test": 145,
+    "D_dev": 7,
+    "D_test": 8,
+    "G_dev": 3,
+    "G_test": 4,
+    "H_dev": 1576,
+    "H_test": 1561,
+    "K_dev": 1077,
+    "K_test": 1042,
+    "L_dev": 369,
+    "L_test": 335
+  }
+}
