@@ -25,3 +25,15 @@ The inputs' checksums and the number of domains dropped for each reason are writ
 ```bash
 uv run --no-sync python -m scripts.generate_imgt3d_fixtures
 ```
+
+## imgt3d_compare.py
+
+Numbers the `fixtures/imgt3d/` reference set with immunum, ANARCI, AntPack and GRACER, and reports where each
+differs from IMGT. `predict` runs one tool (the others need their own environment); `report` prints accuracy
+per chain, input and split, plus the residues where every tool disagrees with IMGT and those where only
+immunum does.
+
+```bash
+uv run --no-sync python -m scripts.imgt3d_compare predict --tool immunum
+uv run --no-sync python -m scripts.imgt3d_compare report
+```
