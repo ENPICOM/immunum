@@ -1,14 +1,16 @@
 # Consensus files
 
 One CSV per chain (`IGH`, `IGK`, `IGL`, `TRA`, `TRB`, `TRG`, `TRD`) with the amino acid frequencies at each
-position of the IMGT unique numbering. `build.rs` turns them into the position-specific scoring matrices the
-aligner uses.
+position of the IMGT unique numbering, and how often a germline has a homopolymer run there. `build.rs` turns
+them into the position-specific scoring matrices the aligner uses.
 
 ## Source
 
 The germline genes come from [IMGT®, the international ImMunoGeneTics information system®](https://www.imgt.org):
 the IMGT/GENE-DB amino acid reference sequences with IMGT gaps,
-[`IMGTGENEDB-ReferenceSequences.fasta-AA-WithGaps-F+ORF+inframeP`](https://www.imgt.org/download/GENE-DB/),
+[`IMGTGENEDB-ReferenceSequences.fasta-AA-WithGaps-F+ORF+inframeP`](https://www.imgt.org/download/GENE-DB/), and
+the nucleotide sequences of the same alleles,
+[`IMGTGENEDB-ReferenceSequences.fasta-nt-WithGaps-F+ORF+inframeP`](https://www.imgt.org/download/GENE-DB/),
 **release 202641-7**, downloaded 12 October 2026.
 
 IMGT data are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). These files are derived
@@ -59,7 +61,16 @@ the CSVs and `germlines.tsv`. The script only uses the Python standard library.
    holds every residue (and the gap, `-`) at 5% or more, the fraction of combinations with a residue (occupancy),
    and the IMGT region.
 
-6. **Scheme holes.** The Kabat-derived schemes leave IMGT 73 unnumbered on all antibody chains, and 10 on IGH
+6. **Homopolymer runs.** Sequencers lose or double a base in a run of identical bases, so the nucleotide
+   aligner expects frameshifts where germlines have one. Each allele's nucleotide sequence is read in the same
+   frame as its amino acids (the IMGT-gapped V sequence has a codon, or `...`, per amino acid column; the J
+   sequence is read from its codon start). Runs of 4 or more bases are found on the ungapped V and J
+   sequences, separately, since a run across the join would come from leaving out the D gene and N region. A
+   position is in a run in a combination if any base of its codon is part of one, so a run across a codon
+   boundary marks both positions. The CSV holds the fraction of all combinations with a run at the position;
+   below 0.1 it is background rather than a hotspot and is written as 0.
+
+7. **Scheme holes.** The Kabat-derived schemes leave IMGT 73 unnumbered on all antibody chains, and 10 on IGH
    (`src/numbering/kabat.rs`); IMGT gaps 10 in lambda V genes, so IGL leaves it out as well. These positions are
    left out of the antibody CSVs, and V genes with a residue there are skipped (human IGLV(I)-70 in this release).
 
@@ -72,6 +83,7 @@ the CSVs and `germlines.tsv`. The script only uses the Python standard library.
 | `frequencies`   | Their pipe-separated frequencies                    |
 | `occupancy`     | Fraction of combinations with a residue here        |
 | `region`        | IMGT region (FR1, CDR1, FR2, CDR2, FR3, CDR3, FR4)  |
+| `homopolymer_run_freq` | Fraction of combinations whose codon here touches a run of 4 or more identical bases |
 
 ## Citing IMGT
 
