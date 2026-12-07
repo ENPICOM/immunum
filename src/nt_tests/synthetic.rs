@@ -11,17 +11,19 @@
 //! such a frameshift makes immunum confidently wrong. Losing or doubling one base of a run can
 //! be repaired exactly, so the read must number like its clean read, ending that many bases
 //! earlier or later, at a lower but still accepted confidence. Inside the CDR3 a frameshift
-//! may be a real out-of-frame join instead, so there it must not be repaired.
+//! may be a real out-of-frame join instead of an error: it is repaired all the same, and reported
+//! inside the CDR3, so the caller can tell.
 //!
-//! Every frameshift found is reported in `NumberingResult::frameshifts`: repaired ones, and the
-//! ones left as they are inside the CDR3. Its `span` is taken as the bases the shifted codon
+//! Every frameshift is repaired and reported in `NumberingResult::frameshifts`, the CDR3
+//! included. Its `span` is taken as the bases the shifted codon
 //! consumed, 0-based and inclusive like `query_start`/`query_end`: 2 for a lost base, 4 for a
 //! doubled one. A homopolymer error can't be placed within its run, so the span only has to
 //! touch the run (one base either side allowed, for placement at a codon boundary), and its
 //! `position` has to be a codon the run touches.
 
 use super::helpers::{
-    assert_codon_spans, assert_frameshift, nt, nucleotide, protein_numbering, translate,
+    assert_codon_spans, assert_frameshift, frameshift_position, nt, nucleotide, protein_numbering,
+    translate,
 };
 use crate::annotator::*;
 use crate::types::IG_CHAINS;
@@ -781,6 +783,44 @@ fn nt_codon_deletion_is_not_a_frameshift() {
     assert_in_frame(&got);
     assert_residues(&got, &translate(&read));
     assert!((got.confidence - expected.confidence).abs() < 1e-6);
+}
+
+// V and J joined out of frame (IGHV3-23, IGHD6-6, IGHJ4, 353 bases): real biology, not a
+// sequencing error, but a frameshift all the same. It is repaired like any other, so the V gene
+// and FR4 both number in their own frames, and it is reported once, inside the CDR3, where the
+// join is.
+#[test]
+fn nt_out_of_frame_join_is_repaired_and_reported_in_the_cdr3() {
+    let read = OUT_OF_FRAME_HEAVY_DNA;
+    let got = nt(Scheme::IMGT).number(read).unwrap();
+    assert_eq!(got.chain, Chain::IGH);
+    assert_eq!((got.query_start, got.query_end), (0, read.len() - 1));
+    assert_codon_spans(&got);
+    // The V gene through the Cys 104 reads as in the in-frame heavy chain (same IGHV3-23), and FR4
+    // as IGHJ4 does in its own frame
+    let v_gene = &HEAVY_PROTEIN[..HEAVY_PROTEIN.find("YCAK").unwrap() + 2];
+    let residues = &nucleotide(&got).translated;
+    assert!(residues.starts_with(v_gene), "{residues}");
+    assert!(residues.ends_with("WGQGTLVTVSS"), "{residues}");
+    for number in [23, 104, 118, 128] {
+        assert!(numbers(&got.positions, number), "{number} not numbered");
+    }
+    let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
+        panic!(
+            "one frameshift expected: {:?}",
+            nucleotide(&got).frameshifts
+        );
+    };
+    // 353 bases are one short of a whole number of codons: one base lost, or two added
+    assert!(
+        [FrameshiftKind::Deletion(1), FrameshiftKind::Insertion(2)].contains(&frameshift.kind),
+        "{frameshift:?}"
+    );
+    let position = frameshift_position(&got, frameshift);
+    assert!(
+        (105..=117).contains(&position.number),
+        "{frameshift:?} at {position}: outside the CDR3"
+    );
 }
 
 // A stop codon in the CDR3 (TAG for the Ile of ...TIDY) is kept, read as an unknown residue, and
