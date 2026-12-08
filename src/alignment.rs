@@ -609,6 +609,7 @@ fn translate_quasicodon_5nt(
 /// Returns the optimal [`Alignment`] with scored positions, or an error if the sequence is empty.
 pub fn align_nt(
     query: &str,
+    repair_frameshifts: bool,
     positions: &[PositionScores],
     align_buffer: Option<&mut AlignBuffer>,
 ) -> (Alignment, AlignmentNT) {
@@ -700,87 +701,89 @@ pub fn align_nt(
                     dir_scores.push((f32::NEG_INFINITY, Direction::GapInConsensus));
                 }
 
-                // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
-                // sides of it, so none may step back onto a free start cell:
-                // - `row >= k + 3`: the predecessor row (`row - k`) is not one of rows 0-2. Those
-                //   rows are free at every column so that the leading partial codon (0-2 bases)
-                //   is skipped at no cost; a partial match from them would instead swallow those
-                //   bases as a cheap edge "repair", e.g. CGGG -> R at the IGH 16-17 hotspot.
-                // - `column >= 2`: the predecessor column (`column - 1`) is not column 0, which is
-                //   free at every row (leading bases skipped before consensus position 1).
+                if repair_frameshifts {
+                    // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
+                    // sides of it, so none may step back onto a free start cell:
+                    // - `row >= k + 3`: the predecessor row (`row - k`) is not one of rows 0-2. Those
+                    //   rows are free at every column so that the leading partial codon (0-2 bases)
+                    //   is skipped at no cost; a partial match from them would instead swallow those
+                    //   bases as a cheap edge "repair", e.g. CGGG -> R at the IGH 16-17 hotspot.
+                    // - `column >= 2`: the predecessor column (`column - 1`) is not column 0, which is
+                    //   free at every row (leading bases skipped before consensus position 1).
 
-                // 1nt partial match
-                if column >= 2 && row >= 1 + 3 {
-                    let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
-                    let row_1_back = curr_row - stride;
-                    dir_scores.push((
-                        dp_scores[row_1_back + column - 1]
-                            + (cons_pos.nt_insertion_penalty * 2.)
-                            + cons_pos.score_for(aa),
-                        Direction::MatchPartial1nt,
-                    ));
-                } else {
-                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial1nt));
-                }
-
-                // 2nt partial match
-                if column >= 2 && row >= 2 + 3 {
-                    let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
-                    let row_2_back = curr_row - 2 * stride;
-                    dir_scores.push((
-                        dp_scores[row_2_back + column - 1]
-                            + cons_pos.nt_insertion_penalty
-                            + cons_pos.score_for(aa),
-                        Direction::MatchPartial2nt,
-                    ));
-                } else {
-                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial2nt));
-                }
-
-                // 4nt partial match
-                if column >= 2 && row >= 4 + 3 {
-                    let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
-
-                    let imputed = aa != b'X';
-                    let bonus = if imputed {
-                        cons_pos.nt_imputation_bonus_on_homopoly_run
+                    // 1nt partial match
+                    if column >= 2 && row >= 1 + 3 {
+                        let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
+                        let row_1_back = curr_row - stride;
+                        dir_scores.push((
+                            dp_scores[row_1_back + column - 1]
+                                + (cons_pos.nt_insertion_penalty * 2.)
+                                + cons_pos.score_for(aa),
+                            Direction::MatchPartial1nt,
+                        ));
                     } else {
-                        0.
-                    };
+                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial1nt));
+                    }
 
-                    let row_4_back = curr_row - 4 * stride;
-                    dir_scores.push((
-                        dp_scores[row_4_back + column - 1]
-                            + cons_pos.nt_deletion_penalty
-                            + cons_pos.score_for(aa)
-                            + bonus,
-                        Direction::MatchPartial4nt,
-                    ));
-                } else {
-                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial4nt));
-                }
-
-                // 5nt partial match
-                if column >= 2 && row >= 5 + 3 {
-                    let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
-
-                    let imputed = aa != b'X';
-                    let bonus = if imputed {
-                        cons_pos.nt_imputation_bonus_on_homopoly_run * 2.
+                    // 2nt partial match
+                    if column >= 2 && row >= 2 + 3 {
+                        let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
+                        let row_2_back = curr_row - 2 * stride;
+                        dir_scores.push((
+                            dp_scores[row_2_back + column - 1]
+                                + cons_pos.nt_insertion_penalty
+                                + cons_pos.score_for(aa),
+                            Direction::MatchPartial2nt,
+                        ));
                     } else {
-                        0.
-                    };
+                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial2nt));
+                    }
 
-                    let row_5_back = curr_row - 5 * stride;
-                    dir_scores.push((
-                        dp_scores[row_5_back + column - 1]
-                            + (cons_pos.nt_deletion_penalty * 2.)
-                            + cons_pos.score_for(aa)
-                            + bonus,
-                        Direction::MatchPartial5nt,
-                    ));
-                } else {
-                    dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial5nt));
+                    // 4nt partial match
+                    if column >= 2 && row >= 4 + 3 {
+                        let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
+
+                        let imputed = aa != b'X';
+                        let bonus = if imputed {
+                            cons_pos.nt_imputation_bonus_on_homopoly_run
+                        } else {
+                            0.
+                        };
+
+                        let row_4_back = curr_row - 4 * stride;
+                        dir_scores.push((
+                            dp_scores[row_4_back + column - 1]
+                                + cons_pos.nt_deletion_penalty
+                                + cons_pos.score_for(aa)
+                                + bonus,
+                            Direction::MatchPartial4nt,
+                        ));
+                    } else {
+                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial4nt));
+                    }
+
+                    // 5nt partial match
+                    if column >= 2 && row >= 5 + 3 {
+                        let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
+
+                        let imputed = aa != b'X';
+                        let bonus = if imputed {
+                            cons_pos.nt_imputation_bonus_on_homopoly_run * 2.
+                        } else {
+                            0.
+                        };
+
+                        let row_5_back = curr_row - 5 * stride;
+                        dir_scores.push((
+                            dp_scores[row_5_back + column - 1]
+                                + (cons_pos.nt_deletion_penalty * 2.)
+                                + cons_pos.score_for(aa)
+                                + bonus,
+                            Direction::MatchPartial5nt,
+                        ));
+                    } else {
+                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial5nt));
+                    }
                 }
 
                 dir_scores.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1398,7 +1401,7 @@ mod tests {
         // 2 flanking bases, the codons CAG GTG CAG CTG GTG (QVQLV), 1 flanking base
         let query = "GGCAGGTGCAGCTGGTGT";
 
-        let (alignment, alignment_nt) = align_nt(query, &positions, None);
+        let (alignment, alignment_nt) = align_nt(query, true, &positions, None);
 
         assert_eq!(alignment.cons_start, 1);
         assert_eq!(alignment.cons_end, 5);
@@ -1427,7 +1430,7 @@ mod tests {
         // CAG GTG CAG TGG CTG GTG: QVQ, an extra W, LV
         let query = "CAGGTGCAGTGGCTGGTG";
 
-        let (alignment, alignment_nt) = align_nt(query, &positions, None);
+        let (alignment, alignment_nt) = align_nt(query, true, &positions, None);
 
         // 5 matches (+50) and one inserted codon (-10)
         assert_eq!(alignment.score, 40.0);
@@ -1463,7 +1466,7 @@ mod tests {
         quasicodon_spans: &[Range<usize>],
     ) -> AlignmentNT {
         let positions = nt_test_positions(consensus, homopolymer_hotspots);
-        let (alignment, alignment_nt) = align_nt(read, &positions, None);
+        let (alignment, alignment_nt) = align_nt(read, true, &positions, None);
 
         let expected_positions: Vec<AlignedPosition> = (1..=consensus.len() as u8)
             .map(AlignedPosition::Aligned)

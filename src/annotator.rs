@@ -271,17 +271,18 @@ pub struct Annotator {
     pub(crate) chains: Vec<Chain>,
     pub(crate) min_confidence: f32,
     pub(crate) nucletide_input: bool,
+    pub(crate) repair_frameshifts: bool,
 }
 
 impl Annotator {
     pub fn new(chains: &[Chain], scheme: Scheme, min_confidence: Option<f32>) -> Result<Self> {
-        Annotator::new_nt(chains, scheme, false, min_confidence)
+        Annotator::new_nt(chains, scheme, None, min_confidence)
     }
 
     pub fn new_nt(
         chains: &[Chain],
         scheme: Scheme,
-        nucletide_input: bool,
+        repair_frameshifts: Option<bool>,
         min_confidence: Option<f32>,
     ) -> Result<Self> {
         if chains.is_empty() {
@@ -305,7 +306,8 @@ impl Annotator {
             scheme,
             chains: chains.to_vec(),
             min_confidence: min_confidence.unwrap_or(DEFAULT_MIN_CONFIDENCE),
-            nucletide_input,
+            nucletide_input: repair_frameshifts.is_some(),
+            repair_frameshifts: repair_frameshifts.unwrap_or(false),
         })
     }
 
@@ -447,7 +449,7 @@ impl Annotator {
     // The domain of the best alignment of `sequence[part]`, whatever its confidence, placed in `sequence`
     fn aligned_domain(&self, sequence: &str, part: Range<usize>) -> Domain {
         let (chain, alignment, alignment_nt, rev_compl) =
-            self.get_best_alignment(&sequence[part.clone()]);
+            self.get_best_alignment(&sequence[part.clone()], self.repair_frameshifts);
         let confidence = if alignment.max_confidence_score > 0.0 {
             (alignment.confidence_score / alignment.max_confidence_score).clamp(0.0, 1.0)
         } else {
@@ -485,6 +487,7 @@ impl Annotator {
     fn get_best_alignment(
         &self,
         sequence: &str,
+        repair_frameshifts: bool,
     ) -> (Chain, Alignment, Option<AlignmentNT>, Option<bool>) {
         ALIGN_BUFFER.with_borrow_mut(|buf| {
             // Align to all loaded chain types and find best match by raw alignment score
@@ -497,8 +500,12 @@ impl Annotator {
                         .iter()
                         .enumerate()
                     {
-                        let (alignment, alignment_nt) =
-                            align_nt(sequence, &matrix.positions, Some(&mut *buf));
+                        let (alignment, alignment_nt) = align_nt(
+                            sequence,
+                            repair_frameshifts,
+                            &matrix.positions,
+                            Some(&mut *buf),
+                        );
                         let is_better = match &best {
                             Some((_, prev)) => alignment.score > prev.score,
                             None => true,
@@ -703,7 +710,7 @@ impl Domain {
                     codon_spans: codon_spans.unwrap(),
                     translated: translation.unwrap(),
                     sequence: String::from_utf8(self.sequence.as_ref().unwrap().to_vec()).unwrap(),
-                    is_productive: !(has_frameshifts || contains_stop_codon)
+                    is_productive: !(has_frameshifts || contains_stop_codon),
                 })
             }
             false => None,
@@ -749,7 +756,6 @@ impl NumberingResult {
     // The FR/CDR split of `sequence[span]`, which holds the residues this result numbered: the
     // residues of `span` before them open the prefix and those after them close the postfix
     fn segment_within(&self, sequence: &str, span: Range<usize>) -> SegmentResult {
-
         let nucleotide = if self.nucleotide.is_some() {
             let nt_numbering = self.nucleotide.as_ref().unwrap();
             let sequence = &nt_numbering.sequence;
@@ -1532,21 +1538,30 @@ mod tests {
     // HEAVY_DNA of the synthetic nucleotide tests)
     const HEAVY_DNA: &str = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA";
 
-    fn nucleotide_numbering(read: &str) -> NucleotideNumbering {
-        Annotator::new_nt(ANTIBODY_CHAINS, Scheme::IMGT, true, Some(0.0))
-            .unwrap()
-            .number(read)
-            .unwrap()
-            .nucleotide
-            .expect("nucleotide input gives a nucleotide part")
+    fn nucleotide_numbering(read: &str, repair_frameshifts: bool) -> NucleotideNumbering {
+        Annotator::new_nt(
+            ANTIBODY_CHAINS,
+            Scheme::IMGT,
+            Some(repair_frameshifts),
+            Some(0.0),
+        )
+        .unwrap()
+        .number(read)
+        .unwrap()
+        .nucleotide
+        .expect("nucleotide input gives a nucleotide part")
     }
 
-    // One base lost at 217 (FR3, outside any homopolymer run) shifts the reading frame: the read is
-    // repaired and numbered, but it isn't productive
+    // HEAVY_DNA with one base lost at 217 (FR3, outside any homopolymer run), which shifts the
+    // reading frame
+    fn heavy_dna_with_a_lost_base() -> String {
+        format!("{}{}", &HEAVY_DNA[..217], &HEAVY_DNA[218..])
+    }
+
+    // The read with a lost base is repaired and numbered, but it isn't productive
     #[test]
     fn a_read_with_a_frameshift_is_not_productive() {
-        let read = format!("{}{}", &HEAVY_DNA[..217], &HEAVY_DNA[218..]);
-        let got = nucleotide_numbering(&read);
+        let got = nucleotide_numbering(&heavy_dna_with_a_lost_base(), true);
         assert_eq!(got.frameshifts.len(), 1, "{:?}", got.frameshifts);
         assert!(!got.translated.contains('*'), "{}", got.translated);
         assert!(!got.is_productive);
@@ -1559,10 +1574,39 @@ mod tests {
         let codon = HEAVY_DNA.find("ATTGACTACTGG").unwrap();
         assert_eq!(codon % 3, 0, "the Ile codon is in frame");
         let read = format!("{}TAG{}", &HEAVY_DNA[..codon], &HEAVY_DNA[codon + 3..]);
-        let got = nucleotide_numbering(&read);
+        let got = nucleotide_numbering(&read, true);
         assert!(got.frameshifts.is_empty(), "{:?}", got.frameshifts);
         assert!(got.translated.contains("*DYWGQG"), "{}", got.translated);
         assert!(!got.is_productive);
+    }
+
+    // The read with a lost base, numbered with and without `repair_frameshifts`: with it, the lost
+    // base is repaired by a two-base codon and reported; without it, every codon is three bases
+    // and no frameshift is reported
+    #[test]
+    fn repair_frameshifts_is_respected() {
+        let read = heavy_dna_with_a_lost_base();
+
+        let repaired = nucleotide_numbering(&read, true);
+        assert_eq!(repaired.frameshifts.len(), 1, "{:?}", repaired.frameshifts);
+        assert_eq!(
+            repaired.frameshifts[0].kind,
+            FrameshiftKind::Deletion(1),
+            "{:?}",
+            repaired.frameshifts
+        );
+
+        let unrepaired = nucleotide_numbering(&read, false);
+        assert!(
+            unrepaired.frameshifts.is_empty(),
+            "{:?}",
+            unrepaired.frameshifts
+        );
+        assert!(
+            unrepaired.codon_spans.iter().all(|span| span.len() == 3),
+            "{:?}",
+            unrepaired.codon_spans
+        );
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub(super) fn translate(dna: &str) -> String {
 
 // Every confidence is reported (minimum 0), so a test sees the value instead of LowConfidence
 pub(super) fn nt(scheme: Scheme) -> Annotator {
-    Annotator::new_nt(IG_CHAINS, scheme, true, Some(0.0)).unwrap()
+    Annotator::new_nt(IG_CHAINS, scheme, Some(true), Some(0.0)).unwrap()
 }
 
 // `protein` numbered in protein mode, which takes no stop: a * is numbered as an unknown residue, X

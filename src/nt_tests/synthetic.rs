@@ -236,7 +236,7 @@ fn nt_fixtures_are_valid() {
 // a heavy chain read backwards (not complemented), which has its composition but no codons
 #[test]
 fn nt_dna_without_an_antibody_is_rejected() {
-    let annotator = Annotator::new_nt(IG_CHAINS, Scheme::IMGT, true, None).unwrap();
+    let annotator = Annotator::new_nt(IG_CHAINS, Scheme::IMGT, Some(true), None).unwrap();
     let backwards: String = HEAVY_DNA.chars().rev().collect();
     for read in [RANDOM_DNA, &backwards] {
         let error = annotator.number(read).unwrap_err();
