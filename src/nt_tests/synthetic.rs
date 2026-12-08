@@ -862,8 +862,9 @@ fn nt_segment_keeps_flanking_bases_untranslated() {
     assert_segmented(&got, &read, HEAVY_PROTEIN);
 }
 
-// A reverse-strand read segments in the domain's orientation: its regions read 5' to 3' as
-// on the forward strand and rebuild the reverse complement of the read
+// A reverse-strand read is numbered on its reverse complement, and the codon spans index that
+// strand. So segment gives the forward protein's regions, and their bases, joined, rebuild the
+// reverse complement of the read passed in (the forward `dna`), not the read itself.
 #[test]
 fn nt_segment_of_a_reverse_read_is_in_the_domains_orientation() {
     for (dna, protein, _) in FIXTURES {
@@ -911,7 +912,6 @@ fn nt_result_with_frameshifts_round_trips_through_json() {
         }],
         codon_spans: (0..HEAVY_PROTEIN.len()).map(|i| 3 * i..3 * i + 3).collect(),
         translated: HEAVY_PROTEIN.to_string(),
-        sequence: HEAVY_DNA.to_string(),
         is_productive: false,
     });
     let json = serde_json::to_string(&result).unwrap();
@@ -926,5 +926,4 @@ fn nt_result_with_frameshifts_round_trips_through_json() {
     assert_eq!(back.codon_spans[7], 21..24);
     assert!(frameshift.imputed);
     assert_eq!(back.translated, HEAVY_PROTEIN);
-    assert_eq!(back.sequence, HEAVY_DNA);
 }

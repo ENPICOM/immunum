@@ -49,7 +49,6 @@ pub struct NucleotideNumbering {
     pub frameshifts: Vec<Frameshift>,
     pub codon_spans: Vec<Range<usize>>,
     pub translated: String,
-    pub sequence: String,
     // if it contains a stop codon or a frameshift
     pub is_productive: bool,
 }
@@ -709,7 +708,6 @@ impl Domain {
                     frameshifts,
                     codon_spans: codon_spans.unwrap(),
                     translated: translation.unwrap(),
-                    sequence: String::from_utf8(self.sequence.as_ref().unwrap().to_vec()).unwrap(),
                     is_productive: !(has_frameshifts || contains_stop_codon),
                 })
             }
@@ -758,7 +756,14 @@ impl NumberingResult {
     fn segment_within(&self, sequence: &str, span: Range<usize>) -> SegmentResult {
         let nucleotide = if self.nucleotide.is_some() {
             let nt_numbering = self.nucleotide.as_ref().unwrap();
-            let sequence = &nt_numbering.sequence;
+            let temp;
+            let sequence = match nt_numbering.strand {
+                Strand::Reverse => {
+                    temp = reverse_complement(sequence);
+                    temp.as_str()
+                }
+                Strand::Forward => sequence,
+            };
             let codon_spans: &Vec<Range<usize>> = &nt_numbering.codon_spans;
             let mut map = segment_positions_nt(
                 &self.positions,
