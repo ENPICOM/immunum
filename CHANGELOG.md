@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `immunum.polars.number` and `number_domains` use less memory. They no longer hold two strings per
+  residue while a batch is numbered, so 100,000 sequences now peak at about 0.5 GB instead of 1.2 GB.
+  What's left is mostly the output itself, about 4 KB per sequence; the Polars guide explains it.
+
 ## [2.1.0] - 2026-11-07
 
 ### Added
