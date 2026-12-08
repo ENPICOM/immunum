@@ -4,8 +4,7 @@ use crate::annotator::*;
 use crate::types::IG_CHAINS;
 
 // The translation of `dna` in the frame of its first base, the standard genetic code: a stop
-// reads as X, as protein mode takes it, and so does a codon with an N (or any base but A, C,
-// G and T)
+// reads as *, and a codon with an N (or any base but A, C, G and T) as X
 pub(super) fn translate(dna: &str) -> String {
     dna.as_bytes()
         .chunks_exact(3)
@@ -18,10 +17,11 @@ pub(super) fn nt(scheme: Scheme) -> Annotator {
     Annotator::new_nt(IG_CHAINS, scheme, true, Some(0.0)).unwrap()
 }
 
+// `protein` numbered in protein mode, which takes no stop: a * is numbered as an unknown residue, X
 pub(super) fn protein_numbering(protein: &str, scheme: Scheme) -> NumberingResult {
     Annotator::new(IG_CHAINS, scheme, Some(0.0))
         .unwrap()
-        .number(protein)
+        .number(&protein.replace('*', "X"))
         .unwrap()
 }
 

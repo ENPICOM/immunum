@@ -50,6 +50,8 @@ pub struct NucleotideNumbering {
     pub codon_spans: Vec<Range<usize>>,
     pub translated: String,
     pub sequence: String,
+    // if it contains a stop codon or a frameshift
+    pub is_productive: bool,
 }
 
 /// Result of numbering a sequence
@@ -217,7 +219,7 @@ pub(super) fn reverse_complement(dna: &str) -> String {
 }
 
 pub(crate) fn translate_codon(codon: &[u8]) -> u8 {
-    const CODE: &[u8; 64] = b"FFLLSSSSYYXXCCXWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+    const CODE: &[u8; 64] = b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
     let index = |b: u8| match b {
         b'T' => Some(0),
         b'C' => Some(1),
@@ -654,9 +656,7 @@ impl Domain {
 
     // This domain numbered under `scheme`, which numbers its chain
     fn numbered_as(&self, scheme: Scheme) -> NumberingResult {
-        let mut positions: Vec<Position>;
-
-        positions = apply_numbering(&self.states, scheme, self.chain);
+        let mut positions: Vec<Position> = apply_numbering(&self.states, scheme, self.chain);
         let mut query_end = self.query_end;
 
         let nt_input = self.reverse_complement.is_some();
@@ -686,20 +686,26 @@ impl Domain {
         }
 
         let nucleotide = match nt_input {
-            true => Some(NucleotideNumbering {
-                strand: if self.reverse_complement.unwrap() {
-                    Strand::Reverse
-                } else {
-                    Strand::Forward
-                },
-                frameshifts: frameshifts_from_translation_and_spans(
+            true => {
+                let frameshifts = frameshifts_from_translation_and_spans(
                     &codon_spans.as_ref().unwrap(),
                     &translation.as_ref().unwrap(),
-                ),
-                codon_spans: codon_spans.unwrap(),
-                translated: translation.unwrap(),
-                sequence: String::from_utf8(self.sequence.as_ref().unwrap().to_vec()).unwrap(),
-            }),
+                );
+                let has_frameshifts = frameshifts.len() > 0;
+                let contains_stop_codon = translation.as_ref().unwrap().contains('*');
+                Some(NucleotideNumbering {
+                    strand: if self.reverse_complement.unwrap() {
+                        Strand::Reverse
+                    } else {
+                        Strand::Forward
+                    },
+                    frameshifts,
+                    codon_spans: codon_spans.unwrap(),
+                    translated: translation.unwrap(),
+                    sequence: String::from_utf8(self.sequence.as_ref().unwrap().to_vec()).unwrap(),
+                    is_productive: !(has_frameshifts || contains_stop_codon)
+                })
+            }
             false => None,
         };
 
@@ -1520,6 +1526,43 @@ mod tests {
         ));
         assert_eq!(segments.cdr3, cdr3);
         assert!(segments.fr4.starts_with("WGQG"), "{}", segments.fr4);
+    }
+
+    // Synthetic naive heavy chain, codon 1 through FR4: IGHV3-23*01, IGHD3-16*01, IGHJ4*01 (the
+    // HEAVY_DNA of the synthetic nucleotide tests)
+    const HEAVY_DNA: &str = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA";
+
+    fn nucleotide_numbering(read: &str) -> NucleotideNumbering {
+        Annotator::new_nt(ANTIBODY_CHAINS, Scheme::IMGT, true, Some(0.0))
+            .unwrap()
+            .number(read)
+            .unwrap()
+            .nucleotide
+            .expect("nucleotide input gives a nucleotide part")
+    }
+
+    // One base lost at 217 (FR3, outside any homopolymer run) shifts the reading frame: the read is
+    // repaired and numbered, but it isn't productive
+    #[test]
+    fn a_read_with_a_frameshift_is_not_productive() {
+        let read = format!("{}{}", &HEAVY_DNA[..217], &HEAVY_DNA[218..]);
+        let got = nucleotide_numbering(&read);
+        assert_eq!(got.frameshifts.len(), 1, "{:?}", got.frameshifts);
+        assert!(!got.translated.contains('*'), "{}", got.translated);
+        assert!(!got.is_productive);
+    }
+
+    // A stop codon in frame in the CDR3 (TAG for the Ile of ...TIDYWGQG): no frameshift, but the
+    // read isn't productive
+    #[test]
+    fn a_read_with_a_stop_codon_is_not_productive() {
+        let codon = HEAVY_DNA.find("ATTGACTACTGG").unwrap();
+        assert_eq!(codon % 3, 0, "the Ile codon is in frame");
+        let read = format!("{}TAG{}", &HEAVY_DNA[..codon], &HEAVY_DNA[codon + 3..]);
+        let got = nucleotide_numbering(&read);
+        assert!(got.frameshifts.is_empty(), "{:?}", got.frameshifts);
+        assert!(got.translated.contains("*DYWGQG"), "{}", got.translated);
+        assert!(!got.is_productive);
     }
 
     #[test]

@@ -416,7 +416,7 @@ const KYMOUSE_OUT_OF_FRAME_WITH_STOP: Read = Read {
     reverse: false,
     frame: 0,
     chain: Chain::IGH,
-    cdr3: "ARDGGIAVAPLXLLGP",
+    cdr3: "ARDGGIAVAPL*LLGP",
 };
 // Richardson_2022: OAS Mouse-6_Richardson_2022_1_Heavy_IGHM, row 96. IGHV3-74*01, the whole
 // domain. In-frame join with a stop codon in CDR3.
@@ -426,7 +426,7 @@ const KYMOUSE_IN_FRAME_STOP: Read = Read {
     reverse: false,
     frame: 0,
     chain: Chain::IGH,
-    cdr3: "ARDXSSSXDY",
+    cdr3: "ARD*SSS*DY",
 };
 
 // Ambiguous bases
@@ -1044,8 +1044,8 @@ fn nt_real_fixtures_are_valid() {
     let [added, lost] = compensating_errors(&pair.forward(), &pair.clean.forward());
     assert_eq!(added.kind, FrameshiftKind::Insertion(1));
     assert_eq!(lost.kind, FrameshiftKind::Deletion(1));
-    // The in-frame join's stop codons read as X in its CDR3
-    assert!(KYMOUSE_IN_FRAME_STOP.cdr3.contains('X'));
+    // The in-frame join's stop codons read as * in its CDR3
+    assert!(KYMOUSE_IN_FRAME_STOP.cdr3.contains('*'));
 }
 
 // Single-cell contigs from three species: 5'UTR, leader, the V(D)J and the constant region. The
@@ -1296,7 +1296,7 @@ fn nt_real_out_of_frame_join_with_a_stop_is_reported() {
     assert_out_of_frame_join(&KYMOUSE_OUT_OF_FRAME_WITH_STOP, kinds);
 }
 
-// An in-frame join with two stop codons in the CDR3: kept, read as X, and not avoided by
+// An in-frame join with two stop codons in the CDR3: kept, read as *, and not avoided by
 // inventing frameshifts
 #[test]
 fn nt_real_in_frame_stop_codons_are_kept() {

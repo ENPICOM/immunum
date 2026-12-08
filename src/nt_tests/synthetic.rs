@@ -825,8 +825,8 @@ fn nt_out_of_frame_join_is_repaired_and_reported_in_the_cdr3() {
 
 // A stop codon in the CDR3 (TAG for the Ile of ...TIDY) is kept, read as an unknown residue, and
 // not avoided by inventing two frameshifts around it: the read numbers like its
-// translation, X for the stop in its amino acids. (The stop should also be reported, once
-// results can say so.)
+// translation (numbered with X for the stop), * for the stop in its amino acids. The stop makes
+// the read unproductive, as the annotator's tests check.
 #[test]
 fn nt_stop_codon_is_kept_not_avoided() {
     let codon = 3 * HEAVY_PROTEIN.find("IDYWGQG").unwrap();
@@ -912,6 +912,7 @@ fn nt_result_with_frameshifts_round_trips_through_json() {
         codon_spans: (0..HEAVY_PROTEIN.len()).map(|i| 3 * i..3 * i + 3).collect(),
         translated: HEAVY_PROTEIN.to_string(),
         sequence: HEAVY_DNA.to_string(),
+        is_productive: false,
     });
     let json = serde_json::to_string(&result).unwrap();
     let back: NumberingResult = serde_json::from_str(&json).unwrap();
