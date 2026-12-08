@@ -3,11 +3,11 @@
 Usage:
     uv run python -m scripts.generate_consensus [--cache-dir .cache/imgt] [--output-dir resources/consensus]
 
-Downloads the IMGT/GENE-DB amino acid reference sequences with IMGT gaps (CC BY 4.0) into the
-cache directory, builds every V x J germline combination per species and chain, and writes
-per-position amino acid frequencies on the IMGT unique numbering (positions 1-128). The method is
-described in resources/consensus/README.md; the alleles used are listed in
-resources/consensus/germlines.tsv.
+Downloads the IMGT/GENE-DB amino acid and nucleotide reference sequences with IMGT gaps (CC BY
+4.0) into the cache directory, builds every V x J germline combination per species and chain, and
+writes per-position amino acid frequencies on the IMGT unique numbering (positions 1-128), with the
+fraction of germlines whose codon there touches a homopolymer run. The method is described in
+resources/consensus/README.md; the alleles used are listed in resources/consensus/germlines.tsv.
 """
 
 import argparse
@@ -15,12 +15,14 @@ import re
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 IMGT_DOWNLOAD_URL = "https://www.imgt.org/download/GENE-DB/"
 IMGT_FASTA = "IMGTGENEDB-ReferenceSequences.fasta-AA-WithGaps-F+ORF+inframeP"
+IMGT_NT_FASTA = "IMGTGENEDB-ReferenceSequences.fasta-nt-WithGaps-F+ORF+inframeP"
 IMGT_RELEASE = "RELEASE"
 
 # Species are named as in the IMGT/GENE-DB FASTA header. The antibody set is the one ANARCI builds
@@ -64,6 +66,16 @@ OCCUPANCY_MISMATCH_WEIGHT = 4.0
 DELETION_WEIGHT = 8.0
 
 MIN_FREQUENCY = 0.05
+
+# A run of at least this many identical bases is a homopolymer run, where sequencers lose or double
+# a base. This is the germline run the aligner's frameshift repairs assume (src/alignment.rs); in
+# the read, after the error, it checks for 4 or more around an extra base, 3 or more around one
+# lost base and 2 or more around two.
+HOMOPOLYMER_RUN_LENGTH = 4
+# Below this fraction of germlines a run is background, not a hotspot, and is written as 0. A few
+# percent is enough to tip a frameshift repair (two shifts netting a codon indel in IGH FR4).
+MIN_HOMOPOLYMER_RUN_FREQUENCY = 0.1
+NUCLEOTIDES = "acgtn"
 
 REGION_BOUNDS = (
     (26, "FR1"),
@@ -113,37 +125,52 @@ class Allele(NamedTuple):
         return int(self.name.split("*")[1])
 
 
+class NtAllele(NamedTuple):
+    sequence: str  # V: IMGT-gapped, a codon per amino acid column; J: ungapped
+    codon_start: int  # 1-based first base of the first codon
+
+
 class VGene(NamedTuple):
     allele: str
     framework: str  # IMGT positions 1-104, GAP where empty
     cdr3: str  # V-encoded residues after 2nd-CYS
+    framework_runs: tuple[
+        bool, ...
+    ]  # per position 1-104: its codon touches a homopolymer run
+    cdr3_runs: tuple[bool, ...]  # the same per cdr3 residue
 
 
 class JGene(NamedTuple):
     allele: str
     cdr3: str  # J-encoded residues before J-TRP/J-PHE
     framework: str  # residues from IMGT 118 onward
+    cdr3_runs: tuple[bool, ...]  # per residue: its codon touches a homopolymer run
+    framework_runs: tuple[bool, ...]
 
 
-def download_imgt(cache_dir: Path) -> tuple[Path, str]:
-    """Fetch the IMGT/GENE-DB FASTA and its release tag unless both are already cached."""
+def download_imgt(cache_dir: Path) -> tuple[Path, Path, str]:
+    """Fetch the IMGT/GENE-DB FASTAs and their release tag unless all are already cached."""
     cache_dir.mkdir(parents=True, exist_ok=True)
-    fasta, release = cache_dir / IMGT_FASTA, cache_dir / IMGT_RELEASE
-    if not (fasta.exists() and release.exists()):
-        # Fetch both together so the cached release tag always describes the cached FASTA.
-        for path in (release, fasta):
+    fasta, nt_fasta = cache_dir / IMGT_FASTA, cache_dir / IMGT_NT_FASTA
+    release = cache_dir / IMGT_RELEASE
+    if not all(path.exists() for path in (fasta, nt_fasta, release)):
+        # Fetch all together so the cached release tag always describes the cached FASTAs.
+        for path in (release, fasta, nt_fasta):
             url = IMGT_DOWNLOAD_URL + urllib.parse.quote(path.name)
             print(f"Downloading {url}")
             # Download to a temporary name so an interrupted transfer is never cached.
             partial = path.with_name(path.name + ".part")
             urllib.request.urlretrieve(url, partial)
             partial.replace(path)
-    return fasta, release.read_text().strip()
+    return fasta, nt_fasta, release.read_text().strip()
 
 
-def read_alleles(fasta: Path, region: str, species: set[str]) -> list[Allele]:
-    """Functional, complete alleles of one IMGT label (V-REGION or J-REGION)."""
-    alleles = []
+def read_fasta(
+    fasta: Path, region: str, species: set[str], alphabet: str
+) -> list[tuple[list[str], str, str]]:
+    """Functional, complete entries of one IMGT label (V-REGION or J-REGION) as
+    (header fields, species, sequence)."""
+    entries = []
     header, chunks = None, []
     with open(fasta) as f:
         for line in [*f, ">"]:
@@ -161,11 +188,69 @@ def read_alleles(fasta: Path, region: str, species: set[str]) -> list[Allele]:
                     and fields[3] == "F"
                     and not fields[13].strip()  # not partial
                     and allele_species in species
-                    and set(sequence) <= set(AMINO_ACIDS + GAP)
+                    and set(sequence) <= set(alphabet + GAP)
                 ):
-                    alleles.append(Allele(fields[1], allele_species, sequence))
+                    entries.append((fields, allele_species, sequence))
             header, chunks = line[1:], []
-    return alleles
+    return entries
+
+
+def read_alleles(fasta: Path, region: str, species: set[str]) -> list[Allele]:
+    """Functional, complete alleles of one IMGT label (V-REGION or J-REGION)."""
+    return [
+        Allele(fields[1], allele_species, sequence)
+        for fields, allele_species, sequence in read_fasta(
+            fasta, region, species, AMINO_ACIDS
+        )
+    ]
+
+
+def read_nt_alleles(
+    fasta: Path, region: str, species: set[str]
+) -> dict[tuple[str, str], NtAllele]:
+    """The nucleotide sequences of read_alleles, by (species, allele name)."""
+    return {
+        (allele_species, fields[1]): NtAllele(sequence.lower(), int(fields[7]))
+        for fields, allele_species, sequence in read_fasta(
+            fasta, region, species, NUCLEOTIDES + NUCLEOTIDES.upper()
+        )
+    }
+
+
+def homopolymer_mask(bases: str) -> list[bool]:
+    """Per base: it is part of a run of at least HOMOPOLYMER_RUN_LENGTH identical bases."""
+    mask = [False] * len(bases)
+    start = 0
+    for i in range(1, len(bases) + 1):
+        if i == len(bases) or bases[i] != bases[start]:
+            if i - start >= HOMOPOLYMER_RUN_LENGTH:
+                mask[start:i] = [True] * (i - start)
+            start = i
+    return mask
+
+
+def v_codon_runs(aa: str, nt: NtAllele) -> list[bool]:
+    """Per column of an IMGT-gapped V amino acid sequence: its codon touches a homopolymer run.
+
+    The gapped nucleotide sequence starts with a whole codon and has a codon (or '...') per amino
+    acid column, so column k is bases 3k-3k+2. Runs are found on the ungapped bases, so a run is
+    never split by IMGT gaps.
+    """
+    gapped = nt.sequence
+    bases = gapped.replace(GAP, "")
+    mask = iter(homopolymer_mask(bases))
+    gapped_mask = [c != GAP and next(mask) for c in gapped]
+    return [any(gapped_mask[3 * k : 3 * k + 3]) for k in range(len(aa))]
+
+
+def j_codon_runs(aa: str, nt: NtAllele) -> list[bool]:
+    """Per residue of an ungapped J amino acid sequence: its codon touches a homopolymer run.
+
+    Runs are found on the whole J-REGION, the bases before the first codon included.
+    """
+    offset = nt.codon_start - 1
+    mask = homopolymer_mask(nt.sequence)
+    return [any(mask[offset + 3 * k : offset + 3 * k + 3]) for k in range(len(aa))]
 
 
 def species_for(chain: str) -> tuple[str, ...]:
@@ -246,7 +331,7 @@ def map_columns(
 
 
 def build_v_genes(
-    alleles: list[Allele],
+    alleles: list[Allele], nt_alleles: dict[tuple[str, str], NtAllele]
 ) -> tuple[dict[tuple[str, str], list[VGene]], list[str]]:
     """IMGT-numbered V genes per (species, chain), one allele per gene."""
     groups: dict[tuple[str, str], list[Allele]] = defaultdict(list)
@@ -272,20 +357,31 @@ def build_v_genes(
             ):
                 rejected += 1  # residue in an insertion column: no IMGT position for it
                 continue
+            codon_runs = v_codon_runs(
+                allele.sequence, nt_alleles[(species, allele.name)]
+            )
             numbered = dict.fromkeys(range(1, SECOND_CYS + 1), GAP)
-            cdr3 = []
+            numbered_runs = dict.fromkeys(range(1, SECOND_CYS + 1), False)
+            cdr3, cdr3_runs = [], []
             for col, residue in enumerate(allele.sequence):
                 if col in deleted or residue == GAP:
                     continue
+                in_run = codon_runs[col]
                 if mapping[col] <= SECOND_CYS:
                     numbered[mapping[col]] = residue
+                    numbered_runs[mapping[col]] = in_run
                 else:
                     cdr3.append(residue)
+                    cdr3_runs.append(in_run)
             if numbered[FIRST_CYS] != "C" or numbered[SECOND_CYS] != "C":
                 rejected += 1
                 continue
             chosen[allele.gene] = VGene(
-                allele.name, "".join(numbered.values()), "".join(cdr3)
+                allele.name,
+                "".join(numbered.values()),
+                "".join(cdr3),
+                tuple(numbered_runs.values()),
+                tuple(cdr3_runs),
             )
         if rejected:
             log.append(
@@ -297,7 +393,7 @@ def build_v_genes(
 
 
 def build_j_genes(
-    alleles: list[Allele],
+    alleles: list[Allele], nt_alleles: dict[tuple[str, str], NtAllele]
 ) -> tuple[dict[tuple[str, str], list[JGene]], list[str]]:
     """J genes split at J-TRP/J-PHE per (species, chain), one allele per gene."""
     by_chain: dict[tuple[str, str], dict[str, JGene]] = defaultdict(dict)
@@ -317,19 +413,34 @@ def build_j_genes(
             continue
         anchor = anchors[-1]
         seq = allele.sequence
+        runs = j_codon_runs(seq, nt_alleles[(allele.species, allele.name)])
         genes[allele.gene] = JGene(
-            allele.name, seq[:anchor], seq[anchor : anchor + fr4_length]
+            allele.name,
+            seq[:anchor],
+            seq[anchor : anchor + fr4_length],
+            tuple(runs[:anchor]),
+            tuple(runs[anchor : anchor + fr4_length]),
         )
     return {key: list(genes.values()) for key, genes in by_chain.items()}, log
 
 
-def number_combination(v: VGene, j: JGene) -> str:
-    """IMGT-gapped 128-position sequence of a V-J germline.
+T = TypeVar("T")
+
+
+def place_combination(
+    framework: Sequence[T],
+    v_cdr3: Sequence[T],
+    j_cdr3: Sequence[T],
+    j_framework: Sequence[T],
+    empty_value: T,
+) -> list[T]:
+    """Per IMGT position 1-128 of a V-J germline: the V framework item, the CDR3 item or the J
+    framework item there, empty_value where there is none.
 
     A CDR3 over 13 residues fills 105-111 and 112-117 from either end; the residues in between
     are IMGT insertions (111.1, 112.1, ...), which have no column here.
     """
-    cdr3 = v.cdr3 + j.cdr3
+    cdr3 = [*v_cdr3, *j_cdr3]
     n_positions = CDR3_LAST - CDR3_FIRST + 1
     if len(cdr3) > n_positions:
         left = CDR3_DELETION_ORDER[0] - CDR3_FIRST + 1
@@ -337,11 +448,28 @@ def number_combination(v: VGene, j: JGene) -> str:
     empty = set(CDR3_DELETION_ORDER[: n_positions - len(cdr3)])
     cdr3_positions = [p for p in range(CDR3_FIRST, CDR3_LAST + 1) if p not in empty]
     numbered = dict(zip(cdr3_positions, cdr3))
-    cdr3_gapped = "".join(
-        numbered.get(p, GAP) for p in range(CDR3_FIRST, CDR3_LAST + 1)
+    cdr3_gapped = [
+        numbered.get(p, empty_value) for p in range(CDR3_FIRST, CDR3_LAST + 1)
+    ]
+    fr4_length = LAST_POSITION - J_ANCHOR_POSITION + 1
+    fr4 = [*j_framework, *[empty_value] * (fr4_length - len(j_framework))]
+    return [*framework, *cdr3_gapped, *fr4]
+
+
+def number_combination(v: VGene, j: JGene) -> str:
+    """IMGT-gapped 128-position sequence of a V-J germline."""
+    return "".join(place_combination(v.framework, v.cdr3, j.cdr3, j.framework, GAP))
+
+
+def combination_runs(v: VGene, j: JGene) -> list[bool]:
+    """Per IMGT position 1-128 of a V-J germline: its codon touches a homopolymer run.
+
+    Runs are found in the V and the J gene separately: one across the join would be an artefact
+    of joining germlines without a D gene or N region.
+    """
+    return place_combination(
+        v.framework_runs, v.cdr3_runs, j.cdr3_runs, j.framework_runs, False
     )
-    fr4 = j.framework.ljust(LAST_POSITION - J_ANCHOR_POSITION + 1, GAP)
-    return v.framework + cdr3_gapped + fr4
 
 
 def region_of(position: int) -> str:
@@ -351,9 +479,11 @@ def region_of(position: int) -> str:
     return "FR4"
 
 
-def write_consensus(chain: str, sequences: list[str], output: Path) -> None:
+def write_consensus(
+    chain: str, sequences: list[str], runs: list[list[bool]], output: Path
+) -> None:
     holes = SCHEME_HOLES.get(chain, ())
-    lines = ["position,consensus_aas,frequencies,occupancy,region"]
+    lines = ["position,consensus_aas,frequencies,occupancy,region,homopolymer_run_freq"]
     for position in range(1, LAST_POSITION + 1):
         column = Counter(seq[position - 1] for seq in sequences)
         occupancy = 1 - column[GAP] / len(sequences)
@@ -365,9 +495,14 @@ def write_consensus(chain: str, sequences: list[str], output: Path) -> None:
             for aa, n in sorted(column.items(), key=lambda item: (-item[1], item[0]))
             if n / len(sequences) >= MIN_FREQUENCY
         ]
+        # Over all combinations, like occupancy: the chance a germline has a run here
+        homopolymer_run_freq = sum(r[position - 1] for r in runs) / len(sequences)
+        if homopolymer_run_freq < MIN_HOMOPOLYMER_RUN_FREQUENCY:
+            homopolymer_run_freq = 0.0
         lines.append(
             f"{position},{'|'.join(aa for aa, _ in frequent)},"
-            f"{'|'.join(f'{f:.3f}' for _, f in frequent)},{occupancy:.3f},{region_of(position)}"
+            f"{'|'.join(f'{f:.3f}' for _, f in frequent)},{occupancy:.3f},{region_of(position)},"
+            f"{homopolymer_run_freq:.3f}"
         )
     output.write_text("\n".join(lines) + "\n")
 
@@ -380,18 +515,23 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=Path("resources/consensus"))
     args = parser.parse_args()
 
-    fasta, release = download_imgt(args.cache_dir)
+    fasta, nt_fasta, release = download_imgt(args.cache_dir)
     print(f"IMGT/GENE-DB release {release}")
+    all_species = set(IG_SPECIES) | set(TR_SPECIES)
     alleles = {
         region: [
             a
-            for a in read_alleles(fasta, region, set(IG_SPECIES) | set(TR_SPECIES))
+            for a in read_alleles(fasta, region, all_species)
             if a.species in species_for(a.name[:3])
         ]
         for region in ("V-REGION", "J-REGION")
     }
-    v_genes, v_log = build_v_genes(alleles["V-REGION"])
-    j_genes, j_log = build_j_genes(alleles["J-REGION"])
+    nt_alleles = {
+        region: read_nt_alleles(nt_fasta, region, all_species)
+        for region in ("V-REGION", "J-REGION")
+    }
+    v_genes, v_log = build_v_genes(alleles["V-REGION"], nt_alleles["V-REGION"])
+    j_genes, j_log = build_j_genes(alleles["J-REGION"], nt_alleles["J-REGION"])
     for line in v_log + j_log:
         print(f"  {line}")
 
@@ -399,7 +539,7 @@ def main() -> None:
     germlines = [f"# IMGT/GENE-DB release {release}", "chain\tspecies\tsegment\tallele"]
     for chain in CHAINS:
         holes = SCHEME_HOLES.get(chain, ())
-        sequences = []
+        sequences, runs = [], []
         for sp in species_for(chain):
             vs, js = v_genes.get((sp, chain), []), j_genes.get((sp, chain), [])
             for v in vs:
@@ -413,8 +553,9 @@ def main() -> None:
             germlines += [f"{chain}\t{sp}\tV\t{v.allele}" for v in vs]
             germlines += [f"{chain}\t{sp}\tJ\t{j.allele}" for j in js]
             sequences += [number_combination(v, j) for v, j in product(vs, js)]
+            runs += [combination_runs(v, j) for v, j in product(vs, js)]
             print(f"{chain} {sp}: {len(vs)} V x {len(js)} J")
-        write_consensus(chain, sequences, args.output_dir / f"{chain}.csv")
+        write_consensus(chain, sequences, runs, args.output_dir / f"{chain}.csv")
         print(
             f"{chain}: {len(sequences)} germline combinations -> {args.output_dir / chain}.csv"
         )
