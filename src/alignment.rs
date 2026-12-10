@@ -175,8 +175,6 @@ impl AlignBuffer {
 }
 
 /// Marks if a nucleotide is part of homopoly stretch.
-/// When considering a deleted nt we consider three long stretch to be a homopoly run.
-/// When considering an inserted nt we consider four the minimum for a homopoly run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HomopolyRun {
     None,
@@ -1494,7 +1492,7 @@ mod tests {
     }
 
     // Each test below lost one base from a run of at least 5, so the read still has a run of at
-    // least MIN_NT_FOR_HOMOPOLY_RUN. Several splits of the read repair it; the hotspot position
+    // least 3, the minimum for completing a two-base codon. Several splits of the read repair it; the hotspot position
     // picks the one whose two-base codon XY is the case under test.
 
     // XY with only X in the run is completed as XXY. True CAG GTG AAA AAC TTC CAG GTG (QVKNFQV)
@@ -1580,7 +1578,7 @@ mod tests {
     }
 
     // Each test below gained one base, so the read has a four-base codon. Only a base in a run of
-    // at least MIN_NT_FOR_HOMOPOLY_RUN may be dropped from it: if every such drop gives the same
+    // at least 4 may be dropped from it: if every such drop gives the same
     // residue that is the residue, otherwise X. Several splits of the read repair it; the hotspot
     // position picks the one whose four-base codon is the case under test.
 
@@ -1671,7 +1669,7 @@ mod tests {
     }
 
     // Each test below lost two bases, so the read has a one-base codon. A base in a run of at
-    // least MIN_NT_FOR_HOMOPOLY_RUN is completed as XXX; any other base is X.
+    // least 2 is completed as XXX; any other base is X.
 
     // The base is in the run. True CAG GTG GGG GGG GTC TTC CAG (QVGGVFQ) has eight Gs; the read
     // has six at 5..11. G at 9..10 becomes GGG (Gly).
@@ -1703,7 +1701,7 @@ mod tests {
     }
 
     // Each test below gained two bases, so the read has a five-base codon. Only bases in a run of
-    // at least MIN_NT_FOR_HOMOPOLY_RUN may be dropped from it: if every drop of two such bases
+    // at least 4 may be dropped from it: if every drop of two such bases
     // gives the same residue that is the residue, otherwise X.
 
     // All five bases in the run. True CAG GTG ACC GGG TTC CAG GTG (QVTGFQV) has GGG; the read
