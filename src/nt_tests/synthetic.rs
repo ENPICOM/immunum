@@ -339,6 +339,25 @@ fn nt_constant_region_after_fr4_stays_out_of_the_domain() {
     }
 }
 
+// AHo numbers the residue after a light chain's FR4 as 149. When only 1 or 2 bases of the
+// constant region follow, there is no whole codon to number there: the result must still hold
+// one codon and one residue per position, and the domain must end on a codon boundary.
+#[test]
+fn nt_aho_light_tail_with_a_partial_codon_keeps_one_codon_per_position() {
+    for tail in [&IGKC_START[..1], &IGKC_START[..2]] {
+        let read = format!("{KAPPA_DNA}{tail}");
+        let got = nt(Scheme::Aho).number(&read).unwrap();
+        assert_eq!(
+            nucleotide(&got).translated.chars().count(),
+            got.positions.len(),
+            "tail {tail:?}: one residue per position, positions end {:?}",
+            got.positions.last()
+        );
+        assert_codon_spans(&got);
+        assert_eq!((got.query_end + 1 - got.query_start) % 3, 0, "tail {tail:?}");
+    }
+}
+
 // Lower case and RNA (U for T) are the same sequence, and give upper-case amino acids
 #[test]
 fn nt_lower_case_and_rna_number_like_dna() {

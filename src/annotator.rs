@@ -680,14 +680,16 @@ impl Domain {
             && matches!(self.chain, Chain::IGK | Chain::IGL)
             && positions.last() == Some(&Position::new(148))
         {
-            if nt_input && query_end + 3 < self.tail_limit {
-                positions.push(Position::new(149));
-                let codon = query_end + 1..query_end + 4;
-                let seq = self.sequence.as_ref().unwrap();
-                let amino_acid = translate_codon(&seq[codon.clone()]) as char;
-                translation.as_mut().unwrap().push(amino_acid);
-                codon_spans.as_mut().unwrap().push(codon);
-                query_end += 3;
+            if nt_input {
+                if query_end + 3 < self.tail_limit {
+                    positions.push(Position::new(149));
+                    let codon = query_end + 1..query_end + 4;
+                    let seq = self.sequence.as_ref().unwrap();
+                    let amino_acid = translate_codon(&seq[codon.clone()]) as char;
+                    translation.as_mut().unwrap().push(amino_acid);
+                    codon_spans.as_mut().unwrap().push(codon);
+                    query_end += 3;
+                }
             } else if query_end + 1 < self.tail_limit {
                 positions.push(Position::new(149));
                 query_end += 1;
