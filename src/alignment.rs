@@ -1035,7 +1035,7 @@ fn build_traceback_nt(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 1..row;
-                let aa = translate_quasicodon_2nt(query_bytes, row - 1, &homopoly_run_mask);
+                let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -1685,6 +1685,23 @@ mod tests {
         assert_eq!(
             alignment_nt.codon_spans,
             vec![0..3, 3..6, 6..9, 9..10, 10..13, 13..16, 16..19]
+        );
+    }
+
+    // The base is in a run of exactly 2. True CAG GTG GGG TTC CAG GTG ATC (QVGFQVI); the read lost
+    // two Gs of GGG and has GG at 5..7. G at 6..7 becomes GGG (Gly).
+    #[test]
+    fn test_align_nt_two_base_deletion_in_run_of_two_completes_xxx() {
+        let alignment_nt = assert_frameshift_repaired(
+            b"QVGFQVI",
+            &[3],
+            "CAGGTGGTTCCAGGTGATC",
+            "QVGFQVI",
+            &[6..7],
+        );
+        assert_eq!(
+            alignment_nt.codon_spans,
+            vec![0..3, 3..6, 6..7, 7..10, 10..13, 13..16, 16..19]
         );
     }
 
