@@ -492,16 +492,15 @@ impl Annotator {
         repair_frameshifts: bool,
     ) -> (Chain, Alignment, Option<AlignmentNT>, Option<bool>) {
         ALIGN_BUFFER.with_borrow_mut(|buf| {
+            let rc = self.nucletide_input.then(|| reverse_complement(sequence));
+
             // Align to all loaded chain types and find best match by raw alignment score
             let mut best: Option<(Chain, Alignment)> = None;
             let mut is_rev_compl: Option<bool> = None;
             let mut best_nt: Option<AlignmentNT> = None;
             for (chain, matrix) in &self.matrices {
-                if self.nucletide_input {
-                    for (i, &sequence) in [sequence, &reverse_complement(&sequence)]
-                        .iter()
-                        .enumerate()
-                    {
+                if let Some(rc) = &rc {
+                    for (i, &sequence) in [sequence, &rc].iter().enumerate() {
                         let (alignment, alignment_nt) = align_nt(
                             sequence,
                             repair_frameshifts,
