@@ -189,13 +189,15 @@ fn validate_nucleotide_sequence(sequence: &str) -> Result<(), SequenceError> {
     if len < MIN_SEQUENCE_LENGTH * 3 {
         return Err(SequenceError::InvalidSequence(format!(
             "sequence length {} is below minimum {}",
-            len, MIN_SEQUENCE_LENGTH
+            len,
+            MIN_SEQUENCE_LENGTH * 3
         )));
     }
     if len > MAX_SEQUENCE_LENGTH * 3 {
         return Err(SequenceError::InvalidSequence(format!(
             "sequence length {} exceeds maximum {}",
-            len, MAX_SEQUENCE_LENGTH
+            len,
+            MAX_SEQUENCE_LENGTH * 3
         )));
     }
 
