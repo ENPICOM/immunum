@@ -334,10 +334,8 @@ pub fn align(
 
     let traceback = build_traceback(
         dp_traceback,
-        stride,
         query_bytes,
         positions,
-        query_len,
         best_i,
         best_j,
     );
@@ -347,13 +345,14 @@ pub fn align(
 
 fn build_traceback(
     dp_traceback: &[u8],
-    stride: usize,
     query_bytes: &[u8],
     positions: &[PositionScores],
-    query_len: usize,
     traceback_end_i: usize,
     cons_end: usize,
 ) -> Traceback {
+    let cons_len = positions.len();
+    let stride = cons_len + 1;
+    let query_len = query_bytes.len();
     // positions.len() == query_len always; trailing suffix residues become Insertion()
     let mut aligned_positions = Vec::with_capacity(query_len);
 
@@ -460,7 +459,7 @@ fn build_homopoly_mask(query: &str) -> Vec<HomopolyRun> {
     };
 
     let mut index_start = 0;
-    let mut last_base: char = query.bytes().nth(0).unwrap() as char;
+    let mut last_base: char = query.as_bytes()[0] as char;
     for (i, base) in query.chars().enumerate().skip(1) {
         if base != last_base {
             mark_run(index_start, i);
@@ -479,14 +478,14 @@ fn build_homopoly_mask(query: &str) -> Vec<HomopolyRun> {
 fn translate_quasicodon_1nt(
     query_bytes: &[u8],
     codon_start: usize,
-    homopoly_run_mask: &Vec<HomopolyRun>,
+    homopoly_run_mask: &[HomopolyRun],
 ) -> u8 {
     let nt = query_bytes[codon_start];
     let run = homopoly_run_mask[codon_start];
     if run.is_two_or_more_run() {
         return translate_codon(&[nt, nt, nt]);
     }
-    'X' as u8
+    b'X'
 }
 
 /// Tries to infer missing nt based on homopoly mask.
@@ -494,7 +493,7 @@ fn translate_quasicodon_1nt(
 fn translate_quasicodon_2nt(
     query_bytes: &[u8],
     codon_start: usize,
-    homopoly_run_mask: &Vec<HomopolyRun>,
+    homopoly_run_mask: &[HomopolyRun],
 ) -> u8 {
     let first = query_bytes[codon_start];
     let second = query_bytes[codon_start + 1];
@@ -511,7 +510,7 @@ fn translate_quasicodon_2nt(
     } else if second_run.is_three_or_more_run() {
         return translate_codon(&[first, second, second]);
     }
-    'X' as u8
+    b'X'
 }
 
 /// Triest to infer codon by deleting a nt in homopoly run.
@@ -521,7 +520,7 @@ fn translate_quasicodon_2nt(
 fn translate_quasicodon_4nt(
     query_bytes: &[u8],
     codon_start: usize,
-    homopoly_run_mask: &Vec<HomopolyRun>,
+    homopoly_run_mask: &[HomopolyRun],
 ) -> u8 {
     RESIDUES.with(|c| {
         let mut infered_residues = c.borrow_mut();
@@ -548,7 +547,7 @@ fn translate_quasicodon_4nt(
         if infered_residues.len() == 1 {
             *infered_residues.iter().next().unwrap()
         } else {
-            'X' as u8
+            b'X'
         }
     })
 }
@@ -560,7 +559,7 @@ fn translate_quasicodon_4nt(
 fn translate_quasicodon_5nt(
     query_bytes: &[u8],
     codon_start: usize,
-    homopoly_run_mask: &Vec<HomopolyRun>,
+    homopoly_run_mask: &[HomopolyRun],
 ) -> u8 {
     RESIDUES.with(|c| {
         let mut codon = [0u8; 3];
@@ -594,7 +593,7 @@ fn translate_quasicodon_5nt(
         if infered_residues.len() == 1 {
             *infered_residues.iter().next().unwrap()
         } else {
-            'X' as u8
+            b'X'
         }
     })
 }
@@ -710,7 +709,7 @@ pub fn align_nt(
                     //   free at every row (leading bases skipped before consensus position 1).
 
                     // 1nt partial match
-                    if column >= 2 && row >= 1 + 3 {
+                    if column >= 2 && row > 3 {
                         let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
                         let row_1_back = curr_row - stride;
                         dir_scores.push((
@@ -880,10 +879,8 @@ pub fn align_nt(
 
     let (traceback, traceback_nt) = build_traceback_nt(
         dp_traceback,
-        stride,
         query_bytes,
         positions,
-        query_len,
         best_row,
         best_column,
         &homopoly_run_mask,
@@ -897,14 +894,15 @@ pub fn align_nt(
 
 fn build_traceback_nt(
     dp_traceback: &[u8],
-    stride: usize,
     query_bytes: &[u8],
     positions: &[PositionScores],
-    query_len: usize,
     traceback_end_row: usize,
     cons_end: usize,
-    homopoly_run_mask: &Vec<HomopolyRun>,
+    homopoly_run_mask: &[HomopolyRun],
 ) -> (Traceback, TracebackNT) {
+    let cons_len = positions.len();
+    let stride = cons_len + 1;
+    let query_len = query_bytes.len();
     let mut aligned_positions: Vec<AlignedPosition> = Vec::with_capacity(query_len / 3 + 1);
     let mut codon_spans: Vec<Range<usize>> = Vec::with_capacity(query_len / 3 + 1);
     let mut translated: Vec<u8> = Vec::with_capacity(query_len / 3 + 1);
@@ -972,14 +970,7 @@ fn build_traceback_nt(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 2..row;
-                let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
-                // println!(
-                //     "MatchPartial2nt {:?} -> {:?} | {}",
-                //     codon_span.clone(),
-                //     aa as char,
-                //     std::str::from_utf8(&query_bytes[codon_span.start - 1..codon_span.end + 1])
-                //         .unwrap()
-                // );
+                let aa = translate_quasicodon_2nt(query_bytes, row - 2, homopoly_run_mask);
 
                 codon_spans.push(codon_span);
                 translated.push(aa);
@@ -1004,14 +995,7 @@ fn build_traceback_nt(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 4..row;
-                let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
-                // println!(
-                //     "MatchPartial4nt {:?} -> {:?} | {}",
-                //     codon_span.clone(),
-                //     aa as char,
-                //     std::str::from_utf8(&query_bytes[codon_span.start - 1..codon_span.end + 1])
-                //         .unwrap()
-                // );
+                let aa = translate_quasicodon_4nt(query_bytes, row - 4, homopoly_run_mask);
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -1035,7 +1019,7 @@ fn build_traceback_nt(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 1..row;
-                let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
+                let aa = translate_quasicodon_1nt(query_bytes, row - 1, homopoly_run_mask);
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -1059,7 +1043,7 @@ fn build_traceback_nt(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 5..row;
-                let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
+                let aa = translate_quasicodon_5nt(query_bytes, row - 5, homopoly_run_mask);
                 codon_spans.push(codon_span);
                 translated.push(aa);
 

@@ -392,15 +392,14 @@ impl Annotator {
     /// [`Annotator::number`] reports it, or [`SequenceError::DomainTooShort`] when it is confident but
     /// too short and the residues around it hold no domain either.
     pub fn domains(&self, sequence: &str) -> Result<Vec<Domain>, SequenceError> {
-        let min_seq_len;
         let sequence = &sequence.to_ascii_uppercase();
-        if self.nucletide_input {
+        let min_seq_len = if self.nucletide_input {
             validate_nucleotide_sequence(sequence)?;
-            min_seq_len = MIN_SEQUENCE_LENGTH * 3;
+            MIN_SEQUENCE_LENGTH * 3
         } else {
             validate_aminoacid_sequence(sequence)?;
-            min_seq_len = MIN_SEQUENCE_LENGTH;
-        }
+            MIN_SEQUENCE_LENGTH
+        };
         let best = self.best_domain(sequence)?;
         let best_length = best.query_end + 1 - best.query_start;
 
@@ -500,7 +499,7 @@ impl Annotator {
             let mut best_nt: Option<AlignmentNT> = None;
             for (chain, matrix) in &self.matrices {
                 if let Some(rc) = &rc {
-                    for (i, &sequence) in [sequence, &rc].iter().enumerate() {
+                    for (i, &sequence) in [sequence, rc].iter().enumerate() {
                         let (alignment, alignment_nt) = align_nt(
                             sequence,
                             repair_frameshifts,
@@ -538,7 +537,7 @@ impl Annotator {
 }
 
 fn frameshifts_from_translation_and_spans(
-    codon_spans: &Vec<Range<usize>>,
+    codon_spans: &[Range<usize>],
     translated: &str,
 ) -> Vec<Frameshift> {
     let mut frameshifts: Vec<Frameshift> = Vec::new();
@@ -595,6 +594,7 @@ pub struct Domain {
 
 impl Domain {
     // `alignment` aligned the residues of the query sequence from `offset` on
+    #[allow(clippy::too_many_arguments)]
     fn new(
         chain: Chain,
         alignment: Alignment,
@@ -698,10 +698,10 @@ impl Domain {
         let nucleotide = match nt_input {
             true => {
                 let frameshifts = frameshifts_from_translation_and_spans(
-                    &codon_spans.as_ref().unwrap(),
-                    &translation.as_ref().unwrap(),
+                    codon_spans.as_ref().unwrap(),
+                    translation.as_ref().unwrap(),
                 );
-                let has_frameshifts = frameshifts.len() > 0;
+                let has_frameshifts = !frameshifts.is_empty();
                 let contains_stop_codon = translation.as_ref().unwrap().contains('*');
                 Some(NucleotideNumbering {
                     strand: if self.reverse_complement.unwrap() {
@@ -758,8 +758,7 @@ impl NumberingResult {
     // The FR/CDR split of `sequence[span]`, which holds the residues this result numbered: the
     // residues of `span` before them open the prefix and those after them close the postfix
     fn segment_within(&self, sequence: &str, span: Range<usize>) -> SegmentResult {
-        let nucleotide = if self.nucleotide.is_some() {
-            let nt_numbering = self.nucleotide.as_ref().unwrap();
+        let nucleotide = if let Some(nt_numbering) = &self.nucleotide {
             let temp;
             let sequence = match nt_numbering.strand {
                 Strand::Reverse => {
@@ -796,8 +795,7 @@ impl NumberingResult {
             None
         };
 
-        let mut map = if self.nucleotide.is_some() {
-            let nt_numbering = self.nucleotide.as_ref().unwrap();
+        let mut map = if let Some(nt_numbering) = &self.nucleotide {
             segment_positions(
                 &self.positions,
                 &nt_numbering.translated,
