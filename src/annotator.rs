@@ -393,6 +393,7 @@ impl Annotator {
     /// too short and the residues around it hold no domain either.
     pub fn domains(&self, sequence: &str) -> Result<Vec<Domain>, SequenceError> {
         let min_seq_len;
+        let sequence = &sequence.to_ascii_uppercase();
         if self.nucletide_input {
             validate_nucleotide_sequence(sequence)?;
             min_seq_len = MIN_SEQUENCE_LENGTH * 3;
