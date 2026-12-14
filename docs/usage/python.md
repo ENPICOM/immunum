@@ -118,9 +118,13 @@ assert not scheme_supports_chain("kabat", "B")  # only IMGT numbers TCR chains
 
 ## Batches, threads and processes
 
+A process pool numbers large batches fast: with 10 workers, about 60,000 heavy chains a second, so a
+million sequences take under 20 seconds. You don't need Polars for that. If your data is already in
+a DataFrame or a Parquet or CSV file, [Polars](polars.md) numbers it inside the query instead.
+
 An `Annotator` is safe to share between threads and can be pickled with its settings, so it works
 with `concurrent.futures` thread and process pools and with `multiprocessing`. Numbering holds the
-GIL, so a thread pool doesn't number faster than one thread. To use every core, use a process pool:
+GIL, so a thread pool doesn't number faster than one thread; a process pool uses every core:
 
 ```python
 import pickle
@@ -143,10 +147,7 @@ assert copy.number(sequences[0]).chain == "H"
 ```
 
 `chunksize` sends the sequences to the workers in batches, so most of the time goes to numbering
-rather than to passing sequences and results between processes. With 10 workers this numbers about
-60,000 heavy chains a second, so a million sequences take under 20 seconds and you don't need
-Polars for large batches. If your data is already in a DataFrame or a Parquet or CSV file,
-[Polars](polars.md) numbers it inside the query without a pool.
+rather than to passing sequences and results between processes.
 
 ## Errors
 
