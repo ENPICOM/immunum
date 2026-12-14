@@ -122,9 +122,7 @@ A process pool numbers large batches fast: with 10 workers, about 60,000 heavy c
 million sequences take under 20 seconds. You don't need Polars for that. If your data is already in
 a DataFrame or a Parquet or CSV file, [Polars](polars.md) numbers it inside the query instead.
 
-An `Annotator` is safe to share between threads and can be pickled with its settings, so it works
-with `concurrent.futures` thread and process pools and with `multiprocessing`. Numbering holds the
-GIL, so a thread pool doesn't number faster than one thread; a process pool uses every core:
+Use a `ProcessPoolExecutor`, not a thread pool: a thread pool numbers no faster than one thread.
 
 ```python
 from concurrent.futures import ProcessPoolExecutor
