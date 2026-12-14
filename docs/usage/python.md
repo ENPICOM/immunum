@@ -127,7 +127,6 @@ with `concurrent.futures` thread and process pools and with `multiprocessing`. N
 GIL, so a thread pool doesn't number faster than one thread; a process pool uses every core:
 
 ```python
-import pickle
 from concurrent.futures import ProcessPoolExecutor
 
 from immunum import Annotator
@@ -141,9 +140,6 @@ sequences = [
 with ProcessPoolExecutor() as pool:
     chains = [r.chain for r in pool.map(annotator.number, sequences, chunksize=2000)]
 assert chains == ["H", "K"]
-
-copy = pickle.loads(pickle.dumps(annotator))
-assert copy.number(sequences[0]).chain == "H"
 ```
 
 `chunksize` sends the sequences to the workers in batches, so most of the time goes to numbering
