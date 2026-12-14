@@ -1,0 +1,16 @@
+docs/usage/polars.md
+  h_acea35c6bbea0b 120-122
+docs/usage/python.md
+  h_acea35c6bbea0b 121-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce24bd60b1901ba542efcdcb48472c2a465489b6",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
