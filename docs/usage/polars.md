@@ -1,8 +1,10 @@
 # Polars
 
 `immunum.polars` numbers and segments sequences as Polars expressions. They run inside a Polars
-query on every core, work in lazy and streaming queries, and only compute the fields you keep. For
-hundreds of thousands of sequences or more, this is the interface to use.
+query on every core, work in lazy and streaming queries, and only compute the fields you keep. Use
+them when your sequences are already in a DataFrame or a Parquet or CSV file. For sequences in a
+plain Python list, a [process pool](python.md#batches-threads-and-processes) numbers millions in
+well under a minute without Polars.
 
 It needs Polars: install with `pip install "immunum[polars]"`
 ([Getting started](../getting-started.md#python)). Every parameter is in the

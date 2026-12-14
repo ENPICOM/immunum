@@ -15,8 +15,8 @@ a result with `error` set rather than stopping the batch; see [Errors](errors.md
 | Guide | For |
 |---|---|
 | [Command line](cli.md) | FASTA or plain-text files, shell pipelines; TSV and JSON output |
-| [Python](python.md) | `immunum.Annotator`, one sequence at a time |
-| [Polars](polars.md) | `immunum.polars`, large datasets inside Polars queries |
+| [Python](python.md) | `immunum.Annotator`, one sequence at a time or millions in a process pool |
+| [Polars](polars.md) | `immunum.polars`, numbering inside Polars queries on DataFrames and Parquet or CSV files |
 | [JavaScript](javascript.md) | The npm package for Node.js |
 | [Rust](rust.md) | The `immunum` crate |
 | [Errors](errors.md) | What every interface raises or returns when something goes wrong |
