@@ -1,0 +1,18 @@
+CHANGELOG.md
+  h_acea35c6bbea0b 10-11,17-23
+Cargo.lock
+  h_acea35c6bbea0b 1327
+Cargo.toml
+  h_acea35c6bbea0b 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "66685996bd7ccbf6b2d7be99230142e81553d225",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
