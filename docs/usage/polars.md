@@ -117,6 +117,9 @@ assert domains["cdr3"].to_list() == ["AREGTTGKPIGAFAH", "QQHYTTPPT", "AREGTTGKPI
 - When streaming the full `number` output to Parquet, pass a smaller `row_group_size` to
   `sink_parquet`, such as `16_384`. The sink keeps several row groups in flight, 122,880 rows each by
   default, which at 4 KB a row is several GB.
+- When streaming the full `number` output from a Parquet file, its row groups set the batch size.
+  Files written with large row groups (Polars' default is 125,000 rows) can use several GB; write
+  the input with `row_group_size=16_384`, or read CSV.
 
 ## Errors
 

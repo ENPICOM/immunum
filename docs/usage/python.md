@@ -118,9 +118,10 @@ assert not scheme_supports_chain("kabat", "B")  # only IMGT numbers TCR chains
 
 ## Batches, threads and processes
 
-A process pool numbers large batches fast: with 10 workers, about 60,000 heavy chains a second, so a
-million sequences take under 20 seconds. You don't need Polars for that. If your data is already in
-a DataFrame or a Parquet or CSV file, [Polars](polars.md) numbers it inside the query instead.
+A process pool numbers large batches fast: with 10 workers on a laptop, about 60,000 heavy chains a
+second, so a million sequences take under 20 seconds. You don't need Polars for that. If your data
+is already in a DataFrame or a Parquet or CSV file, [Polars](polars.md) numbers it inside the query
+instead.
 
 Use a `ProcessPoolExecutor`, not a thread pool: a thread pool numbers no faster than one thread.
 
