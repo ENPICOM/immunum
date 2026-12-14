@@ -50,21 +50,24 @@
 //!
 //! # Modules
 //!
-//! - [`annotator`] — high-level annotation API
-//! - [`alignment`] — Needleman-Wunsch semi-global alignment
+//! - [`protein`] — amino acid input; its modules are re-exported here:
+//!   - [`annotator`] — high-level annotation API
+//!   - [`alignment`] — Needleman-Wunsch semi-global alignment
+//!   - [`scoring`] — position-specific scoring matrices
+//! - [`nucleotide`] — nucleotide input, with frameshift repair (experimental)
 //! - [`numbering`] — IMGT, Kabat, Chothia, Martin and AHo numbering rules
-//! - [`scoring`] — position-specific scoring matrices
 //! - [`io`] — FASTA parsing and TSV/JSON/JSONL output
 //! - `cli` — the `immunum` command line (`cli` feature)
 //! - [`types`] — core domain types
 //! - [`error`] — error types
 
-pub mod alignment;
-pub mod annotator;
 pub mod error;
+pub mod nucleotide;
 pub mod numbering;
-pub mod scoring;
+pub mod protein;
 pub mod types;
+
+pub use protein::{alignment, annotator, scoring};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod io;

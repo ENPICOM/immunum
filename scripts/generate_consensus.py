@@ -68,7 +68,7 @@ DELETION_WEIGHT = 8.0
 MIN_FREQUENCY = 0.05
 
 # A run of at least this many identical bases is a homopolymer run, where sequencers lose or double
-# a base. This is the germline run the aligner's frameshift repairs assume (src/alignment.rs); in
+# a base. This is the germline run the aligner's frameshift repairs assume (src/nucleotide/alignment.rs); in
 # the read, after the error, it checks for 4 or more around an extra base, 3 or more around one
 # lost base and 2 or more around two.
 HOMOPOLYMER_RUN_LENGTH = 4

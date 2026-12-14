@@ -13,11 +13,12 @@
 //! the CDR3 included. Not every one is imputed: its residue is rebuilt from a homopolymer run, or
 //! is X.
 
-use super::helpers::{
-    assert_frameshift, frameshift_position, nt, nucleotide, protein_numbering, translate,
-};
-use crate::annotator::*;
-use std::ops::RangeInclusive;
+use super::helpers::{assert_frameshift, frameshift_position, nt, protein_numbering, translate};
+use crate::annotator::{NumberingResult as ProteinNumberingResult, DEFAULT_MIN_CONFIDENCE};
+use crate::nucleotide::annotator::reverse_complement;
+use crate::nucleotide::*;
+use crate::types::{Chain, Position, Scheme};
+use std::ops::{Range, RangeInclusive};
 
 /// A real read, unedited, and where its domain's reading frame starts
 struct Read {
@@ -54,12 +55,12 @@ impl Read {
     }
 
     /// Protein mode's numbering of that translation: the answer nucleotide input must give
-    fn expected(&self, scheme: Scheme) -> NumberingResult {
+    fn expected(&self, scheme: Scheme) -> ProteinNumberingResult {
         protein_numbering(&self.translation(), scheme)
     }
 
     /// The bases of the domain protein mode numbers, 0-based and inclusive, on the domain's strand
-    fn span(&self, expected: &NumberingResult) -> (usize, usize) {
+    fn span(&self, expected: &ProteinNumberingResult) -> (usize, usize) {
         (
             self.frame + 3 * expected.query_start,
             self.frame + 3 * expected.query_end + 2,
@@ -67,7 +68,7 @@ impl Read {
     }
 
     /// The domain's amino acids in protein mode
-    fn residues(&self, expected: &NumberingResult) -> String {
+    fn residues(&self, expected: &ProteinNumberingResult) -> String {
         self.translation()[expected.query_start..=expected.query_end].to_string()
     }
 }
@@ -765,7 +766,7 @@ fn touched_codons(start: usize, codons: usize, bases: &Range<usize>) -> RangeInc
 
 // The IMGT positions of those codons, where a frameshift there may be numbered
 fn codon_positions<'a>(
-    expected: &'a NumberingResult,
+    expected: &'a ProteinNumberingResult,
     start: usize,
     bases: &Range<usize>,
 ) -> &'a [Position] {
@@ -783,7 +784,7 @@ fn number(source: &str, dna: &str, scheme: Scheme) -> NumberingResult {
 fn assert_numbered_like(
     source: &str,
     got: &NumberingResult,
-    expected: &NumberingResult,
+    expected: &ProteinNumberingResult,
     span: (usize, usize),
 ) {
     assert_eq!(got.chain, expected.chain, "{source}: chain");
@@ -793,8 +794,8 @@ fn assert_numbered_like(
         span,
         "{source}: domain span in bases"
     );
-    assert_eq!(nucleotide(got).strand, Strand::Forward, "{source}");
-    let residues = &nucleotide(got).translated;
+    assert_eq!(got.strand, Strand::Forward, "{source}");
+    let residues = &got.translated;
     assert_eq!(
         residues.chars().count(),
         got.positions.len(),
@@ -804,7 +805,7 @@ fn assert_numbered_like(
 
 #[track_caller]
 fn assert_in_frame(source: &str, got: &NumberingResult) {
-    let frameshifts = &nucleotide(got).frameshifts;
+    let frameshifts = &got.frameshifts;
     assert!(frameshifts.is_empty(), "{source}: {frameshifts:?}");
 }
 
@@ -817,7 +818,7 @@ fn assert_numbers_like_its_translation(read: &Read, scheme: Scheme) {
     assert_numbered_like(source, &got, &expected, read.span(&expected));
     assert_in_frame(source, &got);
     assert_eq!(
-        nucleotide(&got).translated,
+        got.translated,
         read.residues(&expected),
         "{source}: amino acids"
     );
@@ -855,7 +856,7 @@ fn assert_residues_repaired(
     }
 }
 
-fn assert_confidence_repaired(source: &str, got: &NumberingResult, clean: &NumberingResult) {
+fn assert_confidence_repaired(source: &str, got: &NumberingResult, clean: &ProteinNumberingResult) {
     assert!(
         got.confidence < clean.confidence,
         "{source}: a repair must cost confidence: {} vs clean {}",
@@ -882,11 +883,10 @@ fn assert_error_repaired(pair: &Pair) {
     let got = number(clean.source, &read, Scheme::IMGT);
     let span = (error.to_read(start), error.to_read(end));
     assert_numbered_like(clean.source, &got, &expected, span);
-    let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
+    let [frameshift] = got.frameshifts.as_slice() else {
         panic!(
             "{}: one frameshift expected: {:?}",
-            clean.source,
-            nucleotide(&got).frameshifts
+            clean.source, got.frameshifts
         );
     };
     let positions = codon_positions(&expected, start, &error.in_clean);
@@ -898,7 +898,7 @@ fn assert_error_repaired(pair: &Pair) {
         error.in_read.clone(),
         positions,
     );
-    let residues = &nucleotide(&got).translated;
+    let residues = &got.translated;
     let clean_residues = clean.residues(&expected);
     assert_residues_repaired(clean.source, residues, &clean_residues, start, &[&error]);
     assert_confidence_repaired(clean.source, &got, &expected);
@@ -909,12 +909,12 @@ fn assert_error_repaired(pair: &Pair) {
 fn assert_v_gene_numbered_like(
     source: &str,
     got: &NumberingResult,
-    expected: &NumberingResult,
+    expected: &ProteinNumberingResult,
     residues: &str,
 ) {
     assert_eq!(got.chain, expected.chain, "{source}: chain");
-    assert_eq!(nucleotide(got).strand, Strand::Forward, "{source}");
-    let got_residues: Vec<char> = nucleotide(got).translated.chars().collect();
+    assert_eq!(got.strand, Strand::Forward, "{source}");
+    let got_residues: Vec<char> = got.translated.chars().collect();
     assert_eq!(got_residues.len(), got.positions.len(), "{source}");
     let v_gene = expected.positions.iter().zip(residues.chars());
     for (position, residue) in v_gene.filter(|(p, _)| p.number <= 104) {
@@ -938,11 +938,10 @@ fn assert_out_of_frame_join(read: &Read, kinds: [FrameshiftKind; 2]) {
     let expected = read.expected(Scheme::IMGT);
     let got = number(read.source, &read.forward(), Scheme::IMGT);
     assert_v_gene_numbered_like(read.source, &got, &expected, &read.residues(&expected));
-    let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
+    let [frameshift] = got.frameshifts.as_slice() else {
         panic!(
             "{}: one frameshift expected: {:?}",
-            read.source,
-            nucleotide(&got).frameshifts
+            read.source, got.frameshifts
         );
     };
     assert!(
@@ -971,7 +970,7 @@ fn assert_error_outside_the_domain_changes_nothing(pair: &Pair) {
     let span = (error.to_read(start), error.to_read(end));
     assert_numbered_like(clean.source, &got, &expected, span);
     assert_in_frame(clean.source, &got);
-    let residues = &nucleotide(&got).translated;
+    let residues = &got.translated;
     assert_eq!(*residues, clean.residues(&expected), "{}", clean.source);
 }
 
@@ -1082,14 +1081,11 @@ fn nt_real_reverse_read_with_an_error_is_repaired() {
     assert!(pair.clean.reverse);
     let expected = pair.clean.expected(Scheme::IMGT);
     let got = number(pair.clean.source, pair.read, Scheme::IMGT);
-    assert_eq!(nucleotide(&got).strand, Strand::Reverse);
+    assert_eq!(got.strand, Strand::Reverse);
     assert_eq!(got.chain, expected.chain);
     assert_eq!(got.positions, expected.positions);
-    let [frameshift] = nucleotide(&got).frameshifts.as_slice() else {
-        panic!(
-            "one frameshift expected: {:?}",
-            nucleotide(&got).frameshifts
-        );
+    let [frameshift] = got.frameshifts.as_slice() else {
+        panic!("one frameshift expected: {:?}", got.frameshifts);
     };
     assert_eq!(frameshift.kind, FrameshiftKind::Deletion(1));
     assert!(frameshift.imputed);
@@ -1253,7 +1249,7 @@ fn nt_real_compensating_errors_are_two_repaired_frameshifts() {
     let errors = compensating_errors(&read, &clean.forward());
     let got = number(clean.source, &read, Scheme::IMGT);
     assert_numbered_like(clean.source, &got, &expected, (start, end));
-    let frameshifts = &nucleotide(&got).frameshifts;
+    let frameshifts = &got.frameshifts;
     assert_eq!(frameshifts.len(), 2, "{frameshifts:?}");
     for (frameshift, error) in frameshifts.iter().zip(&errors) {
         let positions = codon_positions(&expected, start, &error.in_clean);
@@ -1266,7 +1262,7 @@ fn nt_real_compensating_errors_are_two_repaired_frameshifts() {
             positions,
         );
     }
-    let residues = &nucleotide(&got).translated;
+    let residues = &got.translated;
     let clean_residues = clean.residues(&expected);
     let [first, second] = &errors;
     assert_residues_repaired(

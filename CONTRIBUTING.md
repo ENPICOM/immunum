@@ -98,8 +98,17 @@ src/
 ├── main.rs          # CLI binary: runs cli.rs
 ├── cli.rs           # The immunum command (number / segment), also installed by the Python package
 ├── lib.rs           # Public API
-├── annotator.rs     # Sequence annotation, chain detection and domain search
-├── alignment.rs     # Needleman-Wunsch semi-global alignment
+├── protein/         # Amino acid input (its modules are re-exported at the crate root)
+│   ├── annotator.rs # Sequence annotation, chain detection and domain search
+│   ├── alignment.rs # Needleman-Wunsch semi-global alignment
+│   └── scoring.rs   # PSSM and scoring matrices
+├── nucleotide/      # Nucleotide input, with frameshift repair (experimental)
+│   ├── annotator.rs # Annotation on both strands, translation and frameshift reports
+│   ├── domain.rs    # A domain found in a read, numbered under any scheme
+│   ├── numbering_result.rs # A numbered domain and its FR/CDR split, bases and amino acids
+│   ├── alignment.rs # Codon-aware alignment that repairs frameshifts
+│   ├── scoring.rs   # Protein matrices plus the cost of a frameshift repair at each position
+│   └── tests/       # Tests on synthetic and real reads
 ├── error.rs         # Error (raised) and SequenceError (returned)
 ├── io.rs            # Input parsing (FASTA, raw) and output formatting (TSV, JSON, JSONL)
 ├── numbering.rs     # Numbering module entry point
@@ -109,7 +118,6 @@ src/
 │   ├── chothia.rs   # Chothia numbering rules
 │   ├── martin.rs    # Martin (extended Chothia) numbering rules
 │   └── aho.rs       # AHo numbering rules
-├── scoring.rs       # PSSM and scoring matrices
 ├── types.rs         # Core domain types (Chain, Scheme, Position, Region)
 ├── python.rs        # Python bindings (pyo3)
 ├── polars.rs        # Polars plugin expressions
