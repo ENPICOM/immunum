@@ -40,8 +40,9 @@ task test-python  # test only python code, including the Python examples in READ
 task test-wasm    # test only the JavaScript bindings
 task test         # test all code
 task ci           # everything CI runs, including a strict docs build, but the DuckDB extension
-task test-duckdb  # the DuckDB extension in duckdb/: lints, SQL tests, and checks against the
-                  # fixtures and the Polars plugin (CI's `duckdb` job); see duckdb/README.md
+task test-duckdb  # the DuckDB extension in duckdb/: lints, SQL tests, checks against the fixtures
+                  # and the Polars plugin, and its Wasm build in DuckDB-Wasm, which needs
+                  # Emscripten and Node (CI's `duckdb` job); see duckdb/README.md
 ```
 
 ### Linting

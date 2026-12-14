@@ -1,0 +1,12 @@
+{
+  "name": "immunum-duckdb-wasm-test",
+  "private": true,
+  "description": "Loads the Wasm build of the immunum DuckDB extension in DuckDB-Wasm, under Node",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test_wasm.mjs"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev116.0"
+  }
+}

@@ -9,7 +9,8 @@ EXTENSION_NAME=immunum
 USE_UNSTABLE_C_API=1
 CAPI_VERSION=2
 
-# Target DuckDB version
+# Target DuckDB version. Move `@duckdb/duckdb-wasm` in test/wasm/package.json with it, to a build of
+# the same DuckDB version.
 TARGET_DUCKDB_VERSION=v2.0.0
 
 all: configure debug

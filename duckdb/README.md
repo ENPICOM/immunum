@@ -246,6 +246,21 @@ thread: `parallel.rs` starts its helper threads fallibly and the threads that di
 blocks. `.github/workflows/duckdb-targets.yml` builds every platform, and runs the tests where the
 runner can.
 
+`task test-duckdb` (from the repository root) runs every test: the Rust tests, the SQLLogicTests in
+`test/sql`, the fixtures and the Polars plugin (`bench/bench.py --skip-speed`), and the Wasm build in
+DuckDB-Wasm. For that last one, `task test-duckdb-wasm` builds `wasm_eh`, serves it from a local
+extension repository, `INSTALL`s and `LOAD`s it in DuckDB-Wasm under Node, and runs its functions
+(`test/wasm/test_wasm.mjs`). It needs Emscripten and Node, and
+`rustup target add wasm32-unknown-emscripten`. Two versions must agree:
+
+- Emscripten: 6.0.9, the version DuckDB-Wasm is built with. A Wasm side module is linked to its main
+  module, which the Emscripten version changes.
+- `@duckdb/duckdb-wasm` in `test/wasm/package.json`: a build of exactly `TARGET_DUCKDB_VERSION`
+  (`select version()` says which), since a C API extension only loads in the DuckDB it was built for.
+
+When `TARGET_DUCKDB_VERSION` moves, move that pin to a DuckDB-Wasm build of the new version. Node runs
+`wasm_eh`; `wasm_mvp` and `wasm_threads` are built in CI but not loaded.
+
 ## Layout
 
 - `crates/core`: the functions; `function.rs` holds what they share (signature, bind, exec),

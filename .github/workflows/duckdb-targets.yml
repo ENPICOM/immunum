@@ -112,7 +112,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-emscripten
+      # The Emscripten DuckDB-Wasm is built with: a side module needs the version of its main module
       - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.9
+          actions-cache-folder: emsdk-cache
       - name: Build
         run: make configure release DUCKDB_PLATFORM=${{ matrix.platform }}
       - uses: actions/upload-artifact@v4

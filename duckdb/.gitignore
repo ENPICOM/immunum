@@ -4,4 +4,5 @@
 /bin
 duckdb_unittest_tempdir
 /test/bin
+/test/wasm/node_modules
 venv

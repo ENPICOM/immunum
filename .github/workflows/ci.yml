@@ -120,6 +120,20 @@ jobs:
       - name: Setup Taskfile
         run: uv tool install go-task-bin
 
+      # `task test-duckdb` also builds the extension for DuckDB-Wasm and loads it there, on the
+      # Emscripten that DuckDB-Wasm is built with
+      - name: Install the Wasm target
+        run: rustup target add wasm32-unknown-emscripten
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.9
+          actions-cache-folder: emsdk-cache
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Test the DuckDB extension
         run: task test-duckdb
 

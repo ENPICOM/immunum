@@ -104,7 +104,7 @@ tasks:
             - node --test tests/test_wasm.mjs
 
     test-duckdb:
-        desc: "Lint and test the DuckDB extension in duckdb/, and check it against the fixtures and the Polars plugin"
+        desc: "Lint and test the DuckDB extension in duckdb/: Rust and SQL tests, the fixtures and the Polars plugin, and the Wasm build in DuckDB-Wasm (needs Emscripten and Node)"
         # Its own Cargo workspace, whose root holds no package, so cargo runs from there
         dir: duckdb
         deps:
@@ -121,6 +121,21 @@ tasks:
             # older DuckDB releases; run them everywhere
             - make test_release SKIP_TESTS=0
             - uv run --no-sync --with duckdb==2.0.0 --with pyarrow python bench/bench.py --skip-speed
+            - task: test-duckdb-wasm
+
+    test-duckdb-wasm:
+        desc: "Build the DuckDB extension for DuckDB-Wasm (wasm_eh) and load it in DuckDB-Wasm under Node. Needs Emscripten (6.0.9, as DuckDB-Wasm is built with), Node, and `rustup target add wasm32-unknown-emscripten`"
+        dir: duckdb
+        preconditions:
+            - sh: command -v emcc && command -v node
+              msg: "Emscripten (emsdk 6.0.9) and Node are needed: https://emscripten.org/docs/getting_started/downloads.html"
+        env:
+            EXTENSION: build/wasm_eh/release/immunum.duckdb_extension.wasm
+        cmds:
+            - make configure release DUCKDB_PLATFORM=wasm_eh
+            # The DuckDB-Wasm build in package.json is the one with the DuckDB version of TARGET_DUCKDB_VERSION
+            - npm ci --prefix test/wasm --ignore-scripts
+            - node --test test/wasm/test_wasm.mjs
 
     build-duckdb:
         desc: "Build the DuckDB extension in duckdb/, in release"
