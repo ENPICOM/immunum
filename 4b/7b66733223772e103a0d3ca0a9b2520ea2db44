@@ -1,0 +1,20 @@
+docs/usage/index.md
+  h_acea35c6bbea0b 18-19
+docs/usage/polars.md
+  h_acea35c6bbea0b 4-7
+docs/getting-started.md
+  h_acea35c6bbea0b 11-12
+docs/usage/python.md
+  h_acea35c6bbea0b 146-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4b7b66733223772e103a0d3ca0a9b2520ea2db44",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
