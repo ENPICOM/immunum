@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-14
+
 ### Fixed
 - `immunum.polars.number` and `number_domains` use less memory. They no longer hold two strings per
   residue while a batch is numbered, so 100,000 sequences now peak at about 0.5 GB instead of 1.2 GB.
   What's left is mostly the output itself, about 4 KB per sequence; the Polars guide explains it.
+
+### Changed
+- Documentation: the Python guide shows a process pool, which numbers about 60,000 heavy chains a
+  second with 10 workers, instead of a thread pool, which is no faster than one thread. The guides
+  now recommend Polars for data that's already in a DataFrame or a Parquet or CSV file, rather than
+  for every large batch. The Polars guide explains how a Parquet file's row groups affect memory
+  when streaming `number`.
 
 ## [2.1.0] - 2026-11-07
 
