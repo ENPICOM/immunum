@@ -91,15 +91,19 @@ pub struct Annotator {
     scheme: Scheme,
     min_confidence: f32,
     repair_frameshifts: bool,
+    reverse_complement: bool,
 }
 
 impl Annotator {
     /// An annotator for `chains` under `scheme`. With `repair_frameshifts`, codons of 1, 2, 4 or 5
-    /// bases repair frameshifts; without it, every codon is 3 bases.
+    /// bases repair frameshifts; without it, every codon is 3 bases. With `reverse_compliment`, a
+    /// read is aligned on both strands, the read as given and its reverse complement; without it,
+    /// only as given.
     pub fn new(
         chains: &[Chain],
         scheme: Scheme,
         repair_frameshifts: bool,
+        reverse_complement: bool,
         min_confidence: Option<f32>,
     ) -> Result<Self> {
         if chains.is_empty() {
@@ -123,6 +127,7 @@ impl Annotator {
             scheme,
             min_confidence: min_confidence.unwrap_or(DEFAULT_MIN_CONFIDENCE),
             repair_frameshifts,
+            reverse_complement,
         })
     }
 
@@ -192,12 +197,13 @@ impl Annotator {
 
     /// Every variable domain in `sequence`, ordered by position; never empty.
     ///
-    /// Aligns the sequence on both strands and keeps the best alignment's domain, then searches the
-    /// bases before and after it the same way, but on that domain's strand only, each on its own, so
-    /// every domain is the best alignment of the bases around it that no other domain holds. A part
-    /// stops being searched once it is shorter than three times [`MIN_SEQUENCE_LENGTH`] or its best
-    /// alignment falls below the minimum confidence. A domain shorter than that is not reported, but
-    /// the bases around it are searched.
+    /// Aligns the sequence on both strands (only as given without `reverse_compliment`) and keeps
+    /// the best alignment's domain, then searches the bases before and after it the same way, but
+    /// on that domain's strand only, each on its own, so every domain is the best alignment of the
+    /// bases around it that no other domain holds. A part stops being searched once it is shorter
+    /// than three times [`MIN_SEQUENCE_LENGTH`] or its best alignment falls below the minimum
+    /// confidence. A domain shorter than that is not reported, but the bases around it are
+    /// searched.
     ///
     /// When there is no domain, the error says why, from the best alignment of the whole sequence:
     /// [`SequenceError::LowConfidence`] when it falls below the minimum confidence, as
@@ -265,11 +271,12 @@ impl Annotator {
     }
 
     fn best_domain(&self, sequence: &DnaSequence) -> Result<Domain, SequenceError> {
-        let domain = self.aligned_domain(
-            sequence,
-            0..sequence.len(),
-            &[Strand::Forward, Strand::Reverse],
-        );
+        let strands: &[Strand] = if self.reverse_complement {
+            &[Strand::Forward, Strand::Reverse]
+        } else {
+            &[Strand::Forward]
+        };
+        let domain = self.aligned_domain(sequence, 0..sequence.len(), strands);
         if domain.confidence < self.min_confidence {
             return Err(SequenceError::LowConfidence {
                 confidence: domain.confidence,
@@ -362,7 +369,7 @@ mod tests {
     const HEAVY_DNA: &str = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA";
 
     fn nucleotide_numbering(read: &str, repair_frameshifts: bool) -> NumberingResult {
-        Annotator::new(IG_CHAINS, Scheme::IMGT, repair_frameshifts, Some(0.0))
+        Annotator::new(IG_CHAINS, Scheme::IMGT, repair_frameshifts, true, Some(0.0))
             .unwrap()
             .number(read)
             .unwrap()
@@ -422,6 +429,25 @@ mod tests {
             unrepaired.codon_spans.iter().all(|span| span.len() == 3),
             "{:?}",
             unrepaired.codon_spans
+        );
+    }
+
+    // The reverse complement of HEAVY_DNA: with `reverse_compliment` it is numbered on the reverse
+    // strand; without it only the forward strand is aligned, which holds no domain, so it falls
+    // below the default minimum confidence
+    #[test]
+    fn reverse_compliment_is_respected() {
+        let read = reverse_complement(HEAVY_DNA);
+
+        let both_strands = Annotator::new(IG_CHAINS, Scheme::IMGT, true, true, None).unwrap();
+        let got = both_strands.number(&read).unwrap();
+        assert_eq!(got.strand, Strand::Reverse);
+
+        let forward_only = Annotator::new(IG_CHAINS, Scheme::IMGT, true, false, None).unwrap();
+        let got = forward_only.number(&read);
+        assert!(
+            matches!(got, Err(SequenceError::LowConfidence { .. })),
+            "{got:?}"
         );
     }
 }

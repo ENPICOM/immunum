@@ -228,7 +228,7 @@ fn nt_fixtures_are_valid() {
 // a heavy chain read backwards (not complemented), which has its composition but no codons
 #[test]
 fn nt_dna_without_an_antibody_is_rejected() {
-    let annotator = Annotator::new(IG_CHAINS, Scheme::IMGT, true, None).unwrap();
+    let annotator = Annotator::new(IG_CHAINS, Scheme::IMGT, true, true, None).unwrap();
     let backwards: String = HEAVY_DNA.chars().rev().collect();
     for read in [RANDOM_DNA, &backwards] {
         let error = annotator.number(read).unwrap_err();
@@ -463,7 +463,7 @@ fn nt_aho_light_tail_stays_out_of_the_next_domain() {
 #[test]
 fn nt_aho_light_tail_of_a_domain_after_the_best_one() {
     // At the default minimum confidence, so the random bases hold no domain
-    let annotator = Annotator::new(IG_CHAINS, Scheme::Aho, true, None).unwrap();
+    let annotator = Annotator::new(IG_CHAINS, Scheme::Aho, true, true, None).unwrap();
     let linker = "GGTGGAGGCGGTTCA".repeat(3);
     // The first base after the lambda chain's FR4
     let lambda_end = HEAVY_DNA.len() + linker.len() + LAMBDA_DNA.len();

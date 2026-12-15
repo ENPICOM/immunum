@@ -1,6 +1,6 @@
 //! Numbering of nucleotide sequences (experimental). A read is aligned codon by codon, on both
-//! strands, against protein mode's consensus, and frameshifts are repaired as it aligns. The
-//! numbering itself is [`crate::numbering`], shared with protein mode.
+//! strands (or only as given), against protein mode's consensus, and frameshifts are repaired as it
+//! aligns. The numbering itself is [`crate::numbering`], shared with protein mode.
 //!
 //! - [`annotator`] — [`Annotator`], the entry point
 //! - [`domain`] — [`Domain`], a domain found in a read, before it is numbered

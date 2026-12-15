@@ -103,7 +103,7 @@ src/
 │   ├── alignment.rs # Needleman-Wunsch semi-global alignment
 │   └── scoring.rs   # PSSM and scoring matrices
 ├── nucleotide/      # Nucleotide input, with frameshift repair (experimental)
-│   ├── annotator.rs # Annotation on both strands, translation and frameshift reports
+│   ├── annotator.rs # Annotation on one or both strands, translation and frameshift reports
 │   ├── domain.rs    # A domain found in a read, numbered under any scheme
 │   ├── numbering_result.rs # A numbered domain and its FR/CDR split, bases and amino acids
 │   ├── dna_sequence.rs # A read checked to be nucleotides, and its reverse complement
