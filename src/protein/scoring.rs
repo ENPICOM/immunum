@@ -34,17 +34,6 @@ pub struct PositionScores {
     pub max_score: f32,
     /// Whether this position counts toward the confidence score (occupancy > 0.5)
     pub counts_for_confidence: bool,
-
-    //NT additions
-    /// Penalty for deleting 1 nt to repair frameshift
-    pub nt_deletion_penalty: f32,
-    /// Penalty for inserting 1 nt to repair frameshift
-    pub nt_insertion_penalty: f32,
-    /// Penalty to confidence when matching repaired residue from frameshift
-    pub nt_frameshift_confidence_penalty: f32,
-    /// Bonus to score when imputing residue from homopoly run per nt
-    /// Only applies to 4nt and 5nt quasicodons
-    pub nt_imputation_bonus_on_homopoly_run: f32,
 }
 
 impl PositionScores {

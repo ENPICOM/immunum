@@ -36,30 +36,6 @@ const J_MOTIF_BONUS: f32 = 8.0;
 // IMGT CDR center positions where insertions are absorbed
 const CDR_CENTER_POSITIONS: &[u32] = &[32, 33, 60, 61, 111, 112];
 
-// A 1-nt indel costs a third of the amino acid gap/insertion penalty, plus a tiny amount so the
-// backtrace gaps a full codon rather than 3 nts. With the cap below, this only matters where the
-// amino acid penalty is below about -35.
-const NT_BASE_GAP_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
-
-const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
-
-// A 1-nt indel outside a hotspot costs at least this (a full FR gap). A cheaper cap lets CDR centres,
-// whose gaps are nearly free, pull frameshift repairs away from the homopolymer run.
-const NT_INDEL_PENALTY_CAP: f32 = -12.;
-
-// Prevents the homopoly discount making penalty positive
-const NT_INDEL_PENALTY_CAP_AFTER_DISCOUNT: f32 = -4.;
-
-// Areas with increased occurrence of homopolymers in the consensus get discount to their penalty
-const NT_MAX_INDEL_DISCOUNT_IN_HOMOPOLYMER_HOTSPOTS: f32 = 20.;
-
-// When repairing a frameshift we should have lower confidence matching the residue to consensus.
-const NT_FRAMESHIFT_CONFIDENCE_PENALTY: f32 = 1.5;
-
-// If we impute a residue from homopoly run we add fixed bonus to incentivize the aligner.
-// Only applies to 4nt and 5nt quasicodons
-const NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN: f32 = 1.;
-
 // BLOSUM62 matrix (20x20 for standard amino acids)
 const BLOSUM62: [[i8; 20]; 20] = [
     [
@@ -144,7 +120,7 @@ fn main() {
     // Map of chain names to their CSV files
     let chains = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"];
 
-    for chain in chains {
+    for chain in &chains {
         let csv_path = Path::new(&manifest_dir)
             .join("resources")
             .join("consensus")
@@ -163,7 +139,7 @@ fn main() {
 
         // Generate JSON scoring matrix
         let output_path = matrix_out.join(format!("{}.json", chain));
-        write_scoring_matrix(&output_path, &positions, chain).unwrap();
+        write_scoring_matrix(&output_path, &positions, chain.starts_with("IG")).unwrap();
 
         println!(
             "Generated scoring matrix for {}: {}",
@@ -186,10 +162,6 @@ struct PositionScores {
     insertion_penalty: f32,
     max_score: f32,
     counts_for_confidence: bool,
-    nt_deletion_penalty: f32,
-    nt_insertion_penalty: f32,
-    nt_frameshift_confidence_penalty: f32,
-    nt_imputation_bonus_on_homopoly_run: f32,
 }
 
 struct PositionData {
@@ -197,7 +169,6 @@ struct PositionData {
     aa_frequencies: Vec<(char, f32)>,
     occupancy: f32,
     region: String,
-    homopolymer_run_freq: f32,
 }
 
 fn process_consensus_csv(content: &str) -> Vec<PositionData> {
@@ -209,7 +180,7 @@ fn process_consensus_csv(content: &str) -> Vec<PositionData> {
 
     for line in lines {
         let parts: Vec<&str> = line.split(',').collect();
-        if parts.len() < 6 {
+        if parts.len() < 5 {
             continue;
         }
 
@@ -224,7 +195,6 @@ fn process_consensus_csv(content: &str) -> Vec<PositionData> {
         let freq_field = parts[2];
         let occupancy: f32 = parts[3].parse().unwrap_or(1.0);
         let region = parts[4].to_string();
-        let homopolymer_run_freq = parts[5].parse().unwrap_or(0.);
 
         let aas: Vec<&str> = aas_field.split('|').collect();
         let freqs: Vec<f32> = freq_field
@@ -249,7 +219,6 @@ fn process_consensus_csv(content: &str) -> Vec<PositionData> {
             aa_frequencies,
             occupancy,
             region,
-            homopolymer_run_freq,
         });
     }
 
@@ -259,9 +228,8 @@ fn process_consensus_csv(content: &str) -> Vec<PositionData> {
 fn write_scoring_matrix(
     path: &Path,
     positions: &[PositionData],
-    chain: &str,
+    antibody: bool,
 ) -> std::io::Result<()> {
-    let antibody = chain.starts_with("IG");
     let mut position_scores = Vec::new();
 
     for pos_data in positions {
@@ -292,23 +260,6 @@ fn write_scoring_matrix(
         let max_score = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         let counts_for_confidence = pos_data.occupancy > 0.9;
 
-        // Penalty for insertion in most cdrs is cheap already, we do not want even more discount
-        let is_cdr = matches!(pos_data.region.as_str(), "CDR1" | "CDR2" | "CDR3");
-        let homopoly_discount = if !is_cdr {
-            NT_MAX_INDEL_DISCOUNT_IN_HOMOPOLYMER_HOTSPOTS * pos_data.homopolymer_run_freq
-        } else {
-            0.
-        };
-
-        let nt_deletion_penalty = ((gap_penalty * NT_BASE_GAP_PENALTY_MULTIPLIER)
-            .min(NT_INDEL_PENALTY_CAP)
-            + homopoly_discount)
-            .min(NT_INDEL_PENALTY_CAP_AFTER_DISCOUNT);
-        let nt_insertion_penalty = ((insertion_penalty * NT_BASE_INSERTION_PENALTY_MULTIPLIER)
-            .min(NT_INDEL_PENALTY_CAP)
-            + homopoly_discount)
-            .min(NT_INDEL_PENALTY_CAP_AFTER_DISCOUNT);
-
         position_scores.push(PositionScores {
             position: pos_data.position,
             scores,
@@ -316,10 +267,6 @@ fn write_scoring_matrix(
             insertion_penalty,
             max_score,
             counts_for_confidence,
-            nt_deletion_penalty,
-            nt_insertion_penalty,
-            nt_frameshift_confidence_penalty: NT_FRAMESHIFT_CONFIDENCE_PENALTY,
-            nt_imputation_bonus_on_homopoly_run: NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN,
         });
     }
 

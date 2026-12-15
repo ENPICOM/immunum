@@ -1,6 +1,7 @@
 //! Core types for sequence numbering
 
 use crate::error::{Error, Result};
+use crate::numbering::SEGMENT_NAMES;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -310,7 +311,7 @@ pub enum Region {
 
 impl Region {
     /// The region's name as every interface writes it: `fr1`, `cdr1`, ... `fr4`.
-    /// [`SEGMENT_NAMES`](crate::numbering::SEGMENT_NAMES) takes its region names from here.
+    /// [`SEGMENT_NAMES`] takes its region names from here.
     pub const fn name(self) -> &'static str {
         match self {
             Region::FR1 => "fr1",
@@ -459,6 +460,38 @@ pub enum Insertion {
     Sequential(u8),
     /// Insertions split symmetrically between two positions: 111A, 112A, 111B, 112B (IMGT style)
     Symmetric { left: u8, right: u8 },
+}
+
+/// Result of segmenting a sequence into FR/CDR regions
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SegmentResult {
+    pub prefix: String,
+    pub fr1: String,
+    pub cdr1: String,
+    pub fr2: String,
+    pub cdr2: String,
+    pub fr3: String,
+    pub cdr3: String,
+    pub fr4: String,
+    pub postfix: String,
+}
+
+impl SegmentResult {
+    /// Each segment's residues with its name from [`SEGMENT_NAMES`], in sequence order
+    pub fn regions(&self) -> [(&'static str, &str); 9] {
+        let segments = [
+            &self.prefix,
+            &self.fr1,
+            &self.cdr1,
+            &self.fr2,
+            &self.cdr2,
+            &self.fr3,
+            &self.cdr3,
+            &self.fr4,
+            &self.postfix,
+        ];
+        std::array::from_fn(|i| (SEGMENT_NAMES[i], segments[i].as_str()))
+    }
 }
 
 #[cfg(test)]

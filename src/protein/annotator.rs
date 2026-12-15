@@ -2,56 +2,15 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use crate::alignment::{align, align_nt, AlignBuffer, AlignedPosition, Alignment, AlignmentNT};
+use crate::alignment::{align, AlignBuffer, AlignedPosition, Alignment};
 use crate::error::{Error, Result, SequenceError};
-use crate::numbering::{
-    apply_numbering, segment as segment_positions, segment_nt as segment_positions_nt,
-    SEGMENT_NAMES,
-};
+use crate::numbering::{apply_numbering, segment as segment_positions, SEGMENT_NAMES};
 use crate::scoring::ScoringMatrix;
 use crate::types::{Chain, Position, Scheme};
 
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
-
-#[cfg_attr(feature = "python", pyclass(eq, eq_int))]
-#[derive(Debug, Serialize, Clone, Deserialize, Copy, PartialEq, Eq)]
-pub enum Strand {
-    Forward = 0,
-    Reverse = 1,
-}
-
-#[cfg_attr(feature = "python", pyclass(eq))]
-#[derive(Debug, Serialize, Clone, Deserialize, Copy, PartialEq, Eq)]
-/// Describes frameshift including how many bases were consumed for it
-pub enum FrameshiftKind {
-    Insertion(u8),
-    Deletion(u8),
-}
-
-#[cfg_attr(feature = "python", pyclass(get_all))]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-/// A frameshift found in the read. Every one is repaired: its codon consumed 2 or 4 bases (or
-/// 1 or 5), so the reading frame continues after it.
-pub struct Frameshift {
-    /// Index of the frameshift's codon in `codon_spans`
-    pub idx: usize,
-    pub kind: FrameshiftKind,
-    /// Whether the amino acid at the frameshift's codon was imputed.
-    pub imputed: bool,
-}
-
-#[cfg_attr(feature = "python", pyclass(get_all))]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NucleotideNumbering {
-    pub strand: Strand,
-    pub frameshifts: Vec<Frameshift>,
-    pub codon_spans: Vec<Range<usize>>,
-    pub translated: String,
-    // if it contains a stop codon or a frameshift
-    pub is_productive: bool,
-}
 
 /// Result of numbering a sequence
 #[cfg_attr(feature = "python", pyclass(get_all))]
@@ -61,7 +20,7 @@ pub struct NumberingResult {
     pub chain: Chain,
     /// Numbering scheme used
     pub scheme: Scheme,
-    /// Numbered positions for the aligned region only
+    /// Numbered positions for the aligned region only (length == query_end - query_start + 1)
     pub positions: Vec<Position>,
     /// First aligned consensus position
     pub cons_start: usize,
@@ -69,64 +28,13 @@ pub struct NumberingResult {
     pub cons_end: usize,
     /// Confidence score (normalized alignment score)
     pub confidence: f32,
-    /// 0-based index of the first antibody position in the query (0 when no prefix)
+    /// 0-based index of the first antibody residue in the query (0 when no prefix)
     pub query_start: usize,
-    /// 0-based index of the last antibody position in the query (query.len()-1 when no suffix)
+    /// 0-based index of the last antibody residue in the query (query.len()-1 when no suffix)
     pub query_end: usize,
-
-    // NT additions
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nucleotide: Option<NucleotideNumbering>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SegmentResultNT {
-    pub prefix: String,
-    pub fr1: String,
-    pub cdr1: String,
-    pub fr2: String,
-    pub cdr2: String,
-    pub fr3: String,
-    pub cdr3: String,
-    pub fr4: String,
-    pub postfix: String,
-}
-
-/// Result of segmenting a sequence into FR/CDR regions
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SegmentResult {
-    pub prefix: String,
-    pub fr1: String,
-    pub cdr1: String,
-    pub fr2: String,
-    pub cdr2: String,
-    pub fr3: String,
-    pub cdr3: String,
-    pub fr4: String,
-    pub postfix: String,
-
-    /// The regions' amino acids, frameshifts repaired. Nucleotide input only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nucleotide: Option<SegmentResultNT>,
-}
-
-impl SegmentResult {
-    /// Each segment's residues with its name from [`SEGMENT_NAMES`], in sequence order
-    pub fn regions(&self) -> [(&'static str, &str); 9] {
-        let segments = [
-            &self.prefix,
-            &self.fr1,
-            &self.cdr1,
-            &self.fr2,
-            &self.cdr2,
-            &self.fr3,
-            &self.cdr3,
-            &self.fr4,
-            &self.postfix,
-        ];
-        std::array::from_fn(|i| (SEGMENT_NAMES[i], segments[i].as_str()))
-    }
-}
+pub use crate::types::SegmentResult;
 
 /// Default minimum confidence threshold for accepting a numbering result.
 ///
@@ -146,11 +54,9 @@ pub const MIN_SEQUENCE_LENGTH: usize = 30;
 /// Maximum allowed input sequence length.
 pub const MAX_SEQUENCE_LENGTH: usize = 10000;
 
-const NT_VOCABULARY: [char; 6] = ['A', 'C', 'T', 'G', 'U', 'N'];
-
 /// Validate that `sequence` contains only standard amino acid characters
 /// (case-insensitive) and that its length is within the allowed bounds.
-fn validate_aminoacid_sequence(sequence: &str) -> Result<(), SequenceError> {
+fn validate_sequence(sequence: &str) -> Result<(), SequenceError> {
     let len = sequence.len();
     if len < MIN_SEQUENCE_LENGTH {
         return Err(SequenceError::InvalidSequence(format!(
@@ -173,70 +79,6 @@ fn validate_aminoacid_sequence(sequence: &str) -> Result<(), SequenceError> {
         }
     }
     Ok(())
-}
-
-fn validate_nucleotide_sequence(sequence: &str) -> Result<(), SequenceError> {
-    let len = sequence.len();
-
-    for (i, b) in sequence.chars().enumerate() {
-        if !NT_VOCABULARY.contains(&b) {
-            return Err(SequenceError::InvalidSequence(format!(
-                "invalid character {:?} at position {i}",
-                b
-            )));
-        }
-    }
-    if len < MIN_SEQUENCE_LENGTH * 3 {
-        return Err(SequenceError::InvalidSequence(format!(
-            "sequence length {} is below minimum {}",
-            len,
-            MIN_SEQUENCE_LENGTH * 3
-        )));
-    }
-    if len > MAX_SEQUENCE_LENGTH * 3 {
-        return Err(SequenceError::InvalidSequence(format!(
-            "sequence length {} exceeds maximum {}",
-            len,
-            MAX_SEQUENCE_LENGTH * 3
-        )));
-    }
-
-    Ok(())
-}
-
-// An N (or any base but A, C, G and T) stays an N
-pub(super) fn reverse_complement(dna: &str) -> String {
-    dna.bytes()
-        .rev()
-        .map(|b| match b {
-            b'A' => 'T',
-            b'T' => 'A',
-            b'C' => 'G',
-            b'G' => 'C',
-            b'U' => 'A',
-            _ => 'N',
-        })
-        .collect()
-}
-
-pub(crate) fn translate_codon(codon: &[u8]) -> u8 {
-    const CODE: &[u8; 64] = b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
-    let index = |b: u8| match b {
-        b'T' => Some(0),
-        b'C' => Some(1),
-        b'A' => Some(2),
-        b'G' => Some(3),
-        b'U' => Some(0),
-        _ => None,
-    };
-    // CODE lists the 64 codons in TCAG order: the first base picks a block of 16,
-    // the second a block of 4 within it, the third the codon within that. Read as
-    // a base-4 number with T=0, C=1, A=2, G=3, the codon is its own index into CODE:
-    // TTT = 0 (F), TCA = 0*16 + 1*4 + 2 = 6 (S), GGG = 3*16 + 3*4 + 3 = 63 (G).
-    match (index(codon[0]), index(codon[1]), index(codon[2])) {
-        (Some(first), Some(second), Some(third)) => CODE[16 * first + 4 * second + third],
-        _ => b'X',
-    }
 }
 
 thread_local! {
@@ -271,21 +113,10 @@ pub struct Annotator {
     pub(crate) scheme: Scheme,
     pub(crate) chains: Vec<Chain>,
     pub(crate) min_confidence: f32,
-    pub(crate) nucletide_input: bool,
-    pub(crate) repair_frameshifts: bool,
 }
 
 impl Annotator {
     pub fn new(chains: &[Chain], scheme: Scheme, min_confidence: Option<f32>) -> Result<Self> {
-        Annotator::new_nt(chains, scheme, None, min_confidence)
-    }
-
-    pub fn new_nt(
-        chains: &[Chain],
-        scheme: Scheme,
-        repair_frameshifts: Option<bool>,
-        min_confidence: Option<f32>,
-    ) -> Result<Self> {
         if chains.is_empty() {
             return Err(Error::InvalidChain("no chains given".to_string()));
         }
@@ -307,8 +138,6 @@ impl Annotator {
             scheme,
             chains: chains.to_vec(),
             min_confidence: min_confidence.unwrap_or(DEFAULT_MIN_CONFIDENCE),
-            nucletide_input: repair_frameshifts.is_some(),
-            repair_frameshifts: repair_frameshifts.unwrap_or(false),
         })
     }
 
@@ -328,12 +157,7 @@ impl Annotator {
 
     /// Number a sequence by aligning to the configured chain types and applying the numbering scheme
     pub fn number(&self, sequence: &str) -> Result<NumberingResult, SequenceError> {
-        let sequence = &sequence.to_ascii_uppercase();
-        if self.nucletide_input {
-            validate_nucleotide_sequence(sequence)?;
-        } else {
-            validate_aminoacid_sequence(sequence)?;
-        }
+        validate_sequence(sequence)?;
         Ok(self.best_domain(sequence)?.numbered_as(self.scheme))
     }
 
@@ -392,14 +216,7 @@ impl Annotator {
     /// [`Annotator::number`] reports it, or [`SequenceError::DomainTooShort`] when it is confident but
     /// too short and the residues around it hold no domain either.
     pub fn domains(&self, sequence: &str) -> Result<Vec<Domain>, SequenceError> {
-        let sequence = &sequence.to_ascii_uppercase();
-        let min_seq_len = if self.nucletide_input {
-            validate_nucleotide_sequence(sequence)?;
-            MIN_SEQUENCE_LENGTH * 3
-        } else {
-            validate_aminoacid_sequence(sequence)?;
-            MIN_SEQUENCE_LENGTH
-        };
+        validate_sequence(sequence)?;
         let best = self.best_domain(sequence)?;
         let best_length = best.query_end + 1 - best.query_start;
 
@@ -411,21 +228,21 @@ impl Annotator {
                 part.start..domain.query_start,
                 domain.query_end + 1..part.end,
             ] {
-                if side.len() >= min_seq_len {
+                if side.len() >= MIN_SEQUENCE_LENGTH {
                     let next = self.aligned_domain(sequence, side.clone());
                     if next.confidence >= self.min_confidence {
                         found.push((next, side));
                     }
                 }
             }
-            if domain.query_end + 1 - domain.query_start >= min_seq_len {
+            if domain.query_end + 1 - domain.query_start >= MIN_SEQUENCE_LENGTH {
                 domains.push(domain);
             }
         }
         if domains.is_empty() {
             return Err(SequenceError::DomainTooShort {
                 length: best_length,
-                minimum: min_seq_len,
+                minimum: MIN_SEQUENCE_LENGTH,
             });
         }
 
@@ -449,123 +266,37 @@ impl Annotator {
 
     // The domain of the best alignment of `sequence[part]`, whatever its confidence, placed in `sequence`
     fn aligned_domain(&self, sequence: &str, part: Range<usize>) -> Domain {
-        let (chain, alignment, alignment_nt, rev_compl) =
-            self.get_best_alignment(&sequence[part.clone()], self.repair_frameshifts);
+        let (chain, alignment) = self.get_best_alignment(&sequence[part.clone()]);
         let confidence = if alignment.max_confidence_score > 0.0 {
             (alignment.confidence_score / alignment.max_confidence_score).clamp(0.0, 1.0)
         } else {
             0.0
         };
-
-        // The strand the alignment used, so codon spans index the bases they were aligned on
-        let sequence_nt: Option<Vec<u8>> = match rev_compl {
-            Some(true) => Some(reverse_complement(sequence).into_bytes()),
-            Some(false) => Some(sequence.as_bytes().to_vec()),
-            None => None,
-        };
-
-        let (translated, codon_spans) = alignment_nt
-            .map(|nt| (nt.translated, nt.codon_spans))
-            .unzip();
-
-        Domain::new(
-            chain,
-            alignment,
-            confidence,
-            part.start,
-            sequence.len(),
-            rev_compl,
-            translated,
-            codon_spans,
-            sequence_nt,
-        )
+        Domain::new(chain, alignment, confidence, part.start, sequence.len())
     }
 
     /// Align the sequence to all loaded chain types and return the best match
     /// If multiple chains were provided during initialization, this will align to all
     /// of them and return the best match. If only one chain was provided, it will
     /// align to that chain directly.
-    fn get_best_alignment(
-        &self,
-        sequence: &str,
-        repair_frameshifts: bool,
-    ) -> (Chain, Alignment, Option<AlignmentNT>, Option<bool>) {
+    fn get_best_alignment(&self, sequence: &str) -> (Chain, Alignment) {
         ALIGN_BUFFER.with_borrow_mut(|buf| {
-            let rc = self.nucletide_input.then(|| reverse_complement(sequence));
-
             // Align to all loaded chain types and find best match by raw alignment score
             let mut best: Option<(Chain, Alignment)> = None;
-            let mut is_rev_compl: Option<bool> = None;
-            let mut best_nt: Option<AlignmentNT> = None;
             for (chain, matrix) in &self.matrices {
-                if let Some(rc) = &rc {
-                    for (i, &sequence) in [sequence, rc].iter().enumerate() {
-                        let (alignment, alignment_nt) = align_nt(
-                            sequence,
-                            repair_frameshifts,
-                            &matrix.positions,
-                            Some(&mut *buf),
-                        );
-                        let is_better = match &best {
-                            Some((_, prev)) => alignment.score > prev.score,
-                            None => true,
-                        };
-
-                        if is_better {
-                            is_rev_compl = Some(i == 1);
-                            best = Some((*chain, alignment));
-                            best_nt = Some(alignment_nt);
-                        }
-                    }
-                } else {
-                    let alignment = align(sequence, &matrix.positions, Some(&mut *buf));
-                    let is_better = match &best {
-                        Some((_, prev)) => alignment.score > prev.score,
-                        None => true,
-                    };
-                    if is_better {
-                        best = Some((*chain, alignment));
-                    }
+                let alignment = align(sequence, &matrix.positions, Some(&mut *buf));
+                let is_better = match &best {
+                    Some((_, prev)) => alignment.score > prev.score,
+                    None => true,
+                };
+                if is_better {
+                    best = Some((*chain, alignment));
                 }
             }
             buf.release_above(KEPT_ALIGN_CELLS);
-
-            let (chain, alignment) = best.expect("`Annotator::new` rejects an empty chain list");
-            (chain, alignment, best_nt, is_rev_compl)
+            best.expect("`Annotator::new` rejects an empty chain list")
         })
     }
-}
-
-fn frameshifts_from_translation_and_spans(
-    codon_spans: &[Range<usize>],
-    translated: &str,
-) -> Vec<Frameshift> {
-    let mut frameshifts: Vec<Frameshift> = Vec::new();
-    for (idx, codon) in codon_spans.iter().enumerate() {
-        let is_frameshift = codon.len() != 3;
-        if !is_frameshift {
-            continue;
-        }
-
-        let codon_len = codon.len();
-        let is_insertion = codon_len > 3;
-        let is_deletion = codon_len < 3;
-        let is_imputed = translated.chars().nth(idx).unwrap() != 'X';
-        if is_insertion {
-            frameshifts.push(Frameshift {
-                idx,
-                kind: FrameshiftKind::Insertion((codon_len - 3) as u8),
-                imputed: is_imputed,
-            });
-        } else if is_deletion {
-            frameshifts.push(Frameshift {
-                idx,
-                kind: FrameshiftKind::Deletion((3 - codon_len) as u8),
-                imputed: is_imputed,
-            });
-        }
-    }
-    frameshifts
 }
 
 /// A variable domain found in a sequence: the alignment that found it, before a numbering scheme is
@@ -578,38 +309,21 @@ pub struct Domain {
     query_end: usize,
     cons_start: usize,
     cons_end: usize,
-    // One alignment state per residue
+    // One alignment state per residue in `query_start..=query_end`
     states: Vec<AlignedPosition>,
     // First index the AHo tail residue may not reach: the next domain's start, or the sequence end.
     tail_limit: usize,
-
-    //NT additions
-    /// If the alignment was performed on reverse complement
-    pub reverse_complement: Option<bool>,
-    pub translated: Option<String>,
-    pub codon_spans: Option<Vec<Range<usize>>>,
-    /// The whole query sequence, nucleotide input only
-    pub sequence: Option<Vec<u8>>,
 }
 
 impl Domain {
-    // `alignment` aligned the residues of the query sequence from `offset` on
-    #[allow(clippy::too_many_arguments)]
+    // `alignment` aligned the residues of the searched sequence from `offset` on
     fn new(
         chain: Chain,
         alignment: Alignment,
         confidence: f32,
         offset: usize,
         tail_limit: usize,
-        reverse_complement: Option<bool>,
-        translated: Option<String>,
-        codon_spans: Option<Vec<Range<usize>>>,
-        sequence: Option<Vec<u8>>,
     ) -> Self {
-        let states = match translated {
-            Some(_) => alignment.positions, // NT alignment does not include flanking sequences
-            None => alignment.positions[alignment.query_start..=alignment.query_end].to_vec(),
-        };
         Self {
             chain,
             confidence,
@@ -617,12 +331,8 @@ impl Domain {
             query_end: offset + alignment.query_end,
             cons_start: alignment.cons_start as usize,
             cons_end: alignment.cons_end as usize,
-            states,
+            states: alignment.positions[alignment.query_start..=alignment.query_end].to_vec(),
             tail_limit,
-            reverse_complement,
-            translated,
-            codon_spans,
-            sequence,
         }
     }
 
@@ -664,12 +374,8 @@ impl Domain {
 
     // This domain numbered under `scheme`, which numbers its chain
     fn numbered_as(&self, scheme: Scheme) -> NumberingResult {
-        let mut positions: Vec<Position> = apply_numbering(&self.states, scheme, self.chain);
+        let mut positions = apply_numbering(&self.states, scheme, self.chain);
         let mut query_end = self.query_end;
-
-        let nt_input = self.reverse_complement.is_some();
-        let mut codon_spans = self.codon_spans.clone();
-        let mut translation = self.translated.clone();
 
         // AHo light chains carry one extra C-terminal position (149) beyond the IMGT-numbered
         // region: IMGT ends light chains at 127 -> AHo 148, so the 149 residue has no IMGT
@@ -678,45 +384,11 @@ impl Domain {
         if scheme == Scheme::Aho
             && matches!(self.chain, Chain::IGK | Chain::IGL)
             && positions.last() == Some(&Position::new(148))
+            && query_end + 1 < self.tail_limit
         {
-            if nt_input {
-                if query_end + 3 < self.tail_limit {
-                    positions.push(Position::new(149));
-                    let codon = query_end + 1..query_end + 4;
-                    let seq = self.sequence.as_ref().unwrap();
-                    let amino_acid = translate_codon(&seq[codon.clone()]) as char;
-                    translation.as_mut().unwrap().push(amino_acid);
-                    codon_spans.as_mut().unwrap().push(codon);
-                    query_end += 3;
-                }
-            } else if query_end + 1 < self.tail_limit {
-                positions.push(Position::new(149));
-                query_end += 1;
-            }
+            positions.push(Position::new(149));
+            query_end += 1;
         }
-
-        let nucleotide = match nt_input {
-            true => {
-                let frameshifts = frameshifts_from_translation_and_spans(
-                    codon_spans.as_ref().unwrap(),
-                    translation.as_ref().unwrap(),
-                );
-                let has_frameshifts = !frameshifts.is_empty();
-                let contains_stop_codon = translation.as_ref().unwrap().contains('*');
-                Some(NucleotideNumbering {
-                    strand: if self.reverse_complement.unwrap() {
-                        Strand::Reverse
-                    } else {
-                        Strand::Forward
-                    },
-                    frameshifts,
-                    codon_spans: codon_spans.unwrap(),
-                    translated: translation.unwrap(),
-                    is_productive: !(has_frameshifts || contains_stop_codon),
-                })
-            }
-            false => None,
-        };
 
         NumberingResult {
             chain: self.chain,
@@ -727,24 +399,18 @@ impl Domain {
             confidence: self.confidence,
             query_start: self.query_start,
             query_end,
-            nucleotide,
         }
     }
 }
 
 impl NumberingResult {
     /// Each numbered position with its residue. `sequence` is the whole sequence that was numbered,
-    /// flanking residues included. For nucleotide input the residues are the amino acids the
-    /// codons translate to, frameshifts repaired, not the bases.
+    /// flanking residues included.
     pub fn residues<'a>(
         &'a self,
         sequence: &'a str,
     ) -> Result<impl Iterator<Item = (&'a Position, char)> + 'a> {
-        let residues = match &self.nucleotide {
-            Some(nucleotide) => nucleotide.translated.as_str(),
-            None => self.numbered(sequence)?,
-        };
-        Ok(self.positions.iter().zip(residues.chars()))
+        Ok(self.positions.iter().zip(self.numbered(sequence)?.chars()))
     }
 
     /// The FR/CDR split of `sequence`, the whole sequence that was numbered. The residues before the
@@ -758,62 +424,12 @@ impl NumberingResult {
     // The FR/CDR split of `sequence[span]`, which holds the residues this result numbered: the
     // residues of `span` before them open the prefix and those after them close the postfix
     fn segment_within(&self, sequence: &str, span: Range<usize>) -> SegmentResult {
-        let nucleotide = if let Some(nt_numbering) = &self.nucleotide {
-            let temp;
-            let sequence = match nt_numbering.strand {
-                Strand::Reverse => {
-                    temp = reverse_complement(sequence);
-                    temp.as_str()
-                }
-                Strand::Forward => sequence,
-            };
-            let codon_spans: &Vec<Range<usize>> = &nt_numbering.codon_spans;
-            let mut map = segment_positions_nt(
-                &self.positions,
-                sequence,
-                self.scheme,
-                self.chain,
-                codon_spans,
-            );
-            let [mut prefix, fr1, cdr1, fr2, cdr2, fr3, cdr3, fr4, mut postfix] =
-                SEGMENT_NAMES.map(|name| map.remove(name).unwrap_or_default());
-            prefix.insert_str(0, &sequence[span.start..self.query_start]);
-            postfix.push_str(&sequence[self.query_end + 1..span.end]);
-
-            Some(SegmentResultNT {
-                prefix,
-                fr1,
-                cdr1,
-                fr2,
-                cdr2,
-                fr3,
-                cdr3,
-                fr4,
-                postfix,
-            })
-        } else {
-            None
-        };
-
-        let mut map = if let Some(nt_numbering) = &self.nucleotide {
-            segment_positions(
-                &self.positions,
-                &nt_numbering.translated,
-                self.scheme,
-                self.chain,
-            )
-        } else {
-            let numbered = &sequence[self.query_start..=self.query_end];
-            segment_positions(&self.positions, numbered, self.scheme, self.chain)
-        };
-
+        let numbered = &sequence[self.query_start..=self.query_end];
+        let mut map = segment_positions(&self.positions, numbered, self.scheme, self.chain);
         let [mut prefix, fr1, cdr1, fr2, cdr2, fr3, cdr3, fr4, mut postfix] =
             SEGMENT_NAMES.map(|name| map.remove(name).unwrap_or_default());
-
-        if self.nucleotide.is_none() {
-            prefix.insert_str(0, &sequence[span.start..self.query_start]);
-            postfix.push_str(&sequence[self.query_end + 1..span.end]);
-        }
+        prefix.insert_str(0, &sequence[span.start..self.query_start]);
+        postfix.push_str(&sequence[self.query_end + 1..span.end]);
 
         SegmentResult {
             prefix,
@@ -825,7 +441,6 @@ impl NumberingResult {
             cdr3,
             fr4,
             postfix,
-            nucleotide,
         }
     }
 
@@ -1540,97 +1155,4 @@ mod tests {
         assert_eq!(segments.cdr3, cdr3);
         assert!(segments.fr4.starts_with("WGQG"), "{}", segments.fr4);
     }
-
-    // Synthetic naive heavy chain, codon 1 through FR4: IGHV3-23*01, IGHD3-16*01, IGHJ4*01 (the
-    // HEAVY_DNA of the synthetic nucleotide tests)
-    const HEAVY_DNA: &str = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA";
-
-    fn nucleotide_numbering(read: &str, repair_frameshifts: bool) -> NucleotideNumbering {
-        Annotator::new_nt(
-            ANTIBODY_CHAINS,
-            Scheme::IMGT,
-            Some(repair_frameshifts),
-            Some(0.0),
-        )
-        .unwrap()
-        .number(read)
-        .unwrap()
-        .nucleotide
-        .expect("nucleotide input gives a nucleotide part")
-    }
-
-    // HEAVY_DNA with one base lost at 217 (FR3, outside any homopolymer run), which shifts the
-    // reading frame
-    fn heavy_dna_with_a_lost_base() -> String {
-        format!("{}{}", &HEAVY_DNA[..217], &HEAVY_DNA[218..])
-    }
-
-    // The read with a lost base is repaired and numbered, but it isn't productive
-    #[test]
-    fn a_read_with_a_frameshift_is_not_productive() {
-        let got = nucleotide_numbering(&heavy_dna_with_a_lost_base(), true);
-        assert_eq!(got.frameshifts.len(), 1, "{:?}", got.frameshifts);
-        assert!(!got.translated.contains('*'), "{}", got.translated);
-        assert!(!got.is_productive);
-    }
-
-    // A stop codon in frame in the CDR3 (TAG for the Ile of ...TIDYWGQG): no frameshift, but the
-    // read isn't productive
-    #[test]
-    fn a_read_with_a_stop_codon_is_not_productive() {
-        let codon = HEAVY_DNA.find("ATTGACTACTGG").unwrap();
-        assert_eq!(codon % 3, 0, "the Ile codon is in frame");
-        let read = format!("{}TAG{}", &HEAVY_DNA[..codon], &HEAVY_DNA[codon + 3..]);
-        let got = nucleotide_numbering(&read, true);
-        assert!(got.frameshifts.is_empty(), "{:?}", got.frameshifts);
-        assert!(got.translated.contains("*DYWGQG"), "{}", got.translated);
-        assert!(!got.is_productive);
-    }
-
-    // The read with a lost base, numbered with and without `repair_frameshifts`: with it, the lost
-    // base is repaired by a two-base codon and reported; without it, every codon is three bases
-    // and no frameshift is reported
-    #[test]
-    fn repair_frameshifts_is_respected() {
-        let read = heavy_dna_with_a_lost_base();
-
-        let repaired = nucleotide_numbering(&read, true);
-        assert_eq!(repaired.frameshifts.len(), 1, "{:?}", repaired.frameshifts);
-        assert_eq!(
-            repaired.frameshifts[0].kind,
-            FrameshiftKind::Deletion(1),
-            "{:?}",
-            repaired.frameshifts
-        );
-
-        let unrepaired = nucleotide_numbering(&read, false);
-        assert!(
-            unrepaired.frameshifts.is_empty(),
-            "{:?}",
-            unrepaired.frameshifts
-        );
-        assert!(
-            unrepaired.codon_spans.iter().all(|span| span.len() == 3),
-            "{:?}",
-            unrepaired.codon_spans
-        );
-    }
-
-    #[test]
-    fn validate_nucleotide_sequence_correctly_rejects_aa_sequence() {
-        let cdr3 = "AADPTRGLSYSGQWERPDYAS";
-
-        let Err(error) = validate_nucleotide_sequence(cdr3) else {
-            panic!("expected an amino-acid sequence to be rejected");
-        };
-
-        let SequenceError::InvalidSequence(message) = error else {
-            panic!("expected InvalidSequence, got {error:?}");
-        };
-        assert!(message.contains("invalid character"), "{message}");
-    }
 }
-
-#[cfg(test)]
-#[path = "nt_tests/mod.rs"]
-mod nt_tests;
