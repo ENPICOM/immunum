@@ -1,0 +1,20 @@
+fixtures/imgt3d/README.md
+  h_acea35c6bbea0b 38
+fixtures/imgt3d/domains.tsv
+  h_acea35c6bbea0b 1152,1159,1281,1730,1866,1881,1901,2221,2239,2491,2498,2511,5715,5999,6026,6077
+fixtures/imgt3d/manifest.json
+  h_acea35c6bbea0b 19-20,22,33-35,37-42
+scripts/generate_imgt3d_fixtures.py
+  h_acea35c6bbea0b 84-101,285-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad309369073e4314086f3c4a23d0ef2563a1b53d",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
