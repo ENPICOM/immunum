@@ -81,6 +81,24 @@ def fr3_single_gap_at_85(labels: list[str]) -> list[str] | None:
     return None
 
 
+# IMGT fixes these residues at these positions. Where the residue isn't there but sits close by,
+# IMGT has shifted its labels; where in the stretch the shift belongs can't be told, so the
+# domain is dropped. A domain without the residue nearby is a mutant and is kept.
+ANCHORS = {"23": "C", "41": "W", "104": "C"}
+ANCHOR_WINDOW = 10
+
+
+def misplaced_anchor(residues: str, labels: list[str]) -> bool:
+    index = {label: i for i, label in enumerate(labels)}
+    for position, residue in ANCHORS.items():
+        i = index.get(position)
+        if i is None or residues[i] == residue:
+            continue
+        if residue in residues[max(0, i - ANCHOR_WINDOW) : i + ANCHOR_WINDOW + 1]:
+            return True
+    return False
+
+
 # Rule-based corrections of IMGT labels that break IMGT's own numbering rules, applied in order.
 # Each kept domain records the corrections applied to it, and the manifest counts them.
 CORRECTIONS = [cdr1_35_insertion, fr3_single_gap_at_85]
@@ -264,6 +282,9 @@ def build(
             if (corrected := correct(labels)) is not None:
                 labels = corrected
                 applied.append(correct.__name__)
+        if misplaced_anchor(d.residues, labels):
+            dropped["IMGT misplaces a conserved residue (23, 41 or 104)"] += 1
+            continue
         candidates[(chain, d.residues)].append(
             {
                 "pdb": d.pdb,
