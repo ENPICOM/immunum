@@ -214,7 +214,7 @@ impl Annotator {
         sequence: &DnaSequence,
     ) -> Result<Vec<NumberingResult>, SequenceError> {
         Ok(self
-            .domains_of_sequence(&sequence)?
+            .domains_of_sequence(sequence)?
             .iter()
             .map(|domain| domain.numbered_as(self.scheme))
             .collect())

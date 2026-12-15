@@ -81,7 +81,7 @@ impl Domain {
             tail_limit,
             strand,
             translated: alignment.translated,
-            codon_spans: codon_spans,
+            codon_spans,
             residue_after_end,
         }
     }
@@ -108,13 +108,13 @@ impl Domain {
         if scheme == Scheme::Aho
             && positions.last() == Some(&Position::new(148))
             && query_end + 3 < self.tail_limit
-            && self.residue_after_end.is_some()
         {
-            positions.push(Position::new(149));
-            let codon = query_end + 1..query_end + 4;
-            translation.push(self.residue_after_end.unwrap());
-            codon_spans.push(codon);
-            query_end += 3;
+            if let Some(residue) = self.residue_after_end {
+                positions.push(Position::new(149));
+                translation.push(residue);
+                codon_spans.push(query_end + 1..query_end + 4);
+                query_end += 3;
+            }
         }
 
         let frameshifts = frameshifts_from_translation_and_spans(&codon_spans, &translation);

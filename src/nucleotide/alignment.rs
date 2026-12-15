@@ -897,7 +897,7 @@ mod tests {
 
     /// Aligns `read`, which has one frameshift (a base lost or gained), against `consensus` and
     /// checks that every position is numbered, that exactly one codon is a quasi-codon (not three
-    /// bases long), and that it is one of `quasicodon_spans`. `homopolymer_hotspots` are the IMGT
+    /// bases long), and that it is `quasicodon_span`. `homopolymer_hotspots` are the IMGT
     /// positions where the repair is expected; they get the lower NT penalties of a homopolymer
     /// hotspot.
     fn assert_frameshift_repaired(
@@ -905,7 +905,7 @@ mod tests {
         homopolymer_hotspots: &[u8],
         read: &str,
         expected_translation: &str,
-        quasicodon_spans: &[Range<usize>],
+        quasicodon_span: Range<usize>,
     ) -> Alignment {
         let positions = nt_test_positions(consensus, homopolymer_hotspots);
         let alignment = align(read, true, &positions, None);
@@ -923,11 +923,7 @@ mod tests {
             .filter(|span| span.len() != 3)
             .collect();
         assert_eq!(quasicodons.len(), 1, "{:?}", alignment.codon_spans);
-        assert!(
-            quasicodon_spans.contains(quasicodons[0]),
-            "quasi-codon {:?}, expected one of {quasicodon_spans:?}",
-            quasicodons[0]
-        );
+        assert_eq!(quasicodons[0], &quasicodon_span, "quasi-codon");
         // The spans tile the read without gaps or overlaps
         for pair in alignment.codon_spans.windows(2) {
             assert_eq!(pair[0].end, pair[1].start);
@@ -945,13 +941,8 @@ mod tests {
     // has AAAAA; the read has AAAA at 6..10. AC at 9..11 becomes AAC (Asn).
     #[test]
     fn test_align_nt_deletion_first_base_in_run_completes_xxy() {
-        let alignment = assert_frameshift_repaired(
-            b"QVKNFQV",
-            &[4],
-            "CAGGTGAAAACTTCCAGGTG",
-            "QVKNFQV",
-            &[9..11],
-        );
+        let alignment =
+            assert_frameshift_repaired(b"QVKNFQV", &[4], "CAGGTGAAAACTTCCAGGTG", "QVKNFQV", 9..11);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..9, 9..11, 11..14, 14..17, 17..20]
@@ -962,13 +953,8 @@ mod tests {
     // has GGGGG; the read has GGGG at 7..11. AG at 6..8 becomes AGG (Arg).
     #[test]
     fn test_align_nt_deletion_second_base_in_run_completes_xyy() {
-        let alignment = assert_frameshift_repaired(
-            b"QVRGFQV",
-            &[3],
-            "CAGGTGAGGGGTTCCAGGTG",
-            "QVRGFQV",
-            &[6..8],
-        );
+        let alignment =
+            assert_frameshift_repaired(b"QVRGFQV", &[3], "CAGGTGAGGGGTTCCAGGTG", "QVRGFQV", 6..8);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..8, 8..11, 11..14, 14..17, 17..20]
@@ -979,13 +965,8 @@ mod tests {
     // CAG (QVGGVFQ) has eight Gs; the read has seven at 5..12. GG at 9..11 becomes GGG (Gly).
     #[test]
     fn test_align_nt_deletion_inside_run_completes_xxx() {
-        let alignment = assert_frameshift_repaired(
-            b"QVGGVFQ",
-            &[4],
-            "CAGGTGGGGGGGTCTTCCAG",
-            "QVGGVFQ",
-            &[9..11],
-        );
+        let alignment =
+            assert_frameshift_repaired(b"QVGGVFQ", &[4], "CAGGTGGGGGGGTCTTCCAG", "QVGGVFQ", 9..11);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..9, 9..11, 11..14, 14..17, 17..20]
@@ -997,13 +978,8 @@ mod tests {
     // the read has AAAAGGGG at 6..14. AG at 9..11 is X.
     #[test]
     fn test_align_nt_deletion_between_two_runs_is_x() {
-        let alignment = assert_frameshift_repaired(
-            b"QVKTGFQ",
-            &[4],
-            "CAGGTGAAAAGGGGTTCCAG",
-            "QVKXGFQ",
-            &[9..11],
-        );
+        let alignment =
+            assert_frameshift_repaired(b"QVKTGFQ", &[4], "CAGGTGAAAAGGGGTTCCAG", "QVKXGFQ", 9..11);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..9, 9..11, 11..14, 14..17, 17..20]
@@ -1016,7 +992,7 @@ mod tests {
     #[test]
     fn test_align_nt_deletion_outside_run_is_x() {
         let alignment =
-            assert_frameshift_repaired(b"QVTFQVI", &[], "CAGGTGAGTTCCAGGTGATC", "QVXFQVI", &[6..8]);
+            assert_frameshift_repaired(b"QVTFQVI", &[], "CAGGTGAGTTCCAGGTGATC", "QVXFQVI", 6..8);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..8, 8..11, 11..14, 14..17, 17..20]
@@ -1037,7 +1013,7 @@ mod tests {
             &[4],
             "CAGGTGACCGGGGTTCCAGGTG",
             "QVTGFQV",
-            &[9..13],
+            9..13,
         );
         assert_eq!(
             alignment.codon_spans,
@@ -1055,7 +1031,7 @@ mod tests {
             &[4],
             "CAGGTGACGGGGATTCCAGGTG",
             "QVTGFQV",
-            &[9..13],
+            9..13,
         );
         assert_eq!(
             alignment.codon_spans,
@@ -1073,7 +1049,7 @@ mod tests {
             &[4],
             "CAGGTGACCAGGGGTCTTCCAG",
             "QVTRVFQ",
-            &[9..13],
+            9..13,
         );
         assert_eq!(
             alignment.codon_spans,
@@ -1101,13 +1077,8 @@ mod tests {
     // that codon is X. There is no run, so there is no hotspot.
     #[test]
     fn test_align_nt_insertion_outside_run_is_x() {
-        let alignment = assert_frameshift_repaired(
-            b"QVTFQVI",
-            &[],
-            "CAGGTGAGCCTTCCAGGTGATC",
-            "QVXFQVI",
-            &[6..10],
-        );
+        let alignment =
+            assert_frameshift_repaired(b"QVTFQVI", &[], "CAGGTGAGCCTTCCAGGTGATC", "QVXFQVI", 6..10);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..10, 10..13, 13..16, 16..19, 19..22]
@@ -1121,13 +1092,8 @@ mod tests {
     // has six at 5..11. G at 9..10 becomes GGG (Gly).
     #[test]
     fn test_align_nt_two_base_deletion_inside_run_completes_xxx() {
-        let alignment = assert_frameshift_repaired(
-            b"QVGGVFQ",
-            &[4],
-            "CAGGTGGGGGGTCTTCCAG",
-            "QVGGVFQ",
-            &[9..10],
-        );
+        let alignment =
+            assert_frameshift_repaired(b"QVGGVFQ", &[4], "CAGGTGGGGGGTCTTCCAG", "QVGGVFQ", 9..10);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..9, 9..10, 10..13, 13..16, 16..19]
@@ -1139,7 +1105,7 @@ mod tests {
     #[test]
     fn test_align_nt_two_base_deletion_in_run_of_two_completes_xxx() {
         let alignment =
-            assert_frameshift_repaired(b"QVGFQVI", &[3], "CAGGTGGTTCCAGGTGATC", "QVGFQVI", &[6..7]);
+            assert_frameshift_repaired(b"QVGFQVI", &[3], "CAGGTGGTTCCAGGTGATC", "QVGFQVI", 6..7);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..7, 7..10, 10..13, 13..16, 16..19]
@@ -1151,7 +1117,7 @@ mod tests {
     #[test]
     fn test_align_nt_two_base_deletion_outside_run_is_x() {
         let alignment =
-            assert_frameshift_repaired(b"QVTFQVI", &[], "CAGGTGATTCCAGGTGATC", "QVXFQVI", &[6..7]);
+            assert_frameshift_repaired(b"QVTFQVI", &[], "CAGGTGATTCCAGGTGATC", "QVXFQVI", 6..7);
         assert_eq!(
             alignment.codon_spans,
             vec![0..3, 3..6, 6..7, 7..10, 10..13, 13..16, 16..19]
@@ -1171,7 +1137,7 @@ mod tests {
             &[4],
             "CAGGTGACCGGGGGTTCCAGGTG",
             "QVTGFQV",
-            &[9..14],
+            9..14,
         );
         assert_eq!(
             alignment.codon_spans,
@@ -1189,7 +1155,7 @@ mod tests {
             &[4],
             "CAGGTGACGGGGGATTCCAGGTG",
             "QVTGFQV",
-            &[9..14],
+            9..14,
         );
         assert_eq!(
             alignment.codon_spans,
@@ -1220,7 +1186,7 @@ mod tests {
             &[],
             "CAGGTGAGTCCTTCCAGGTGATC",
             "QVXFQVI",
-            &[6..11],
+            6..11,
         );
         assert_eq!(
             alignment.codon_spans,

@@ -500,7 +500,7 @@ fn nt_heavy_fr1_8_9_homopolymer_error_is_repaired() {
     let run = 21..26;
     for (read, kind, run_in_read) in [
         run_deletion(HEAVY_DNA, run.clone()),
-        // run_insertion(HEAVY_DNA, run.clone()),
+        run_insertion(HEAVY_DNA, run.clone()),
     ] {
         assert_run_error_repaired(
             &read,
@@ -538,7 +538,7 @@ fn nt_heavy_fr1_16_17_homopolymer_error_is_repaired() {
 fn nt_heavy_fr2_48_49_homopolymer_error_is_repaired() {
     let run = 128..132;
     for (read, kind, run_in_read) in [
-        // run_deletion(HEAVY_DNA, run.clone()), //TODO: fix, we need to consider 3nt in a sequence homopoly stretch for nt deletion case
+        run_deletion(HEAVY_DNA, run.clone()),
         run_insertion(HEAVY_DNA, run.clone()),
     ] {
         assert_run_error_repaired(
