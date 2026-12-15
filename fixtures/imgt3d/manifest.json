@@ -18,9 +18,9 @@
   "dropped": {
     "IMGT breaks its CDR gap rule or numbers past 128": 50,
     "IMGT misplaces a conserved residue (23, 41 or 104)": 271,
-    "IMGT numbers the same sequence differently": 44,
+    "IMGT numbers the same sequence differently": 39,
     "chain not in SEQRES": 334,
-    "duplicate sequence": 10577,
+    "duplicate sequence": 10581,
     "fragment (domain rows interleaved with another type)": 504,
     "not contiguous in SEQRES (unobserved or modified residues)": 922,
     "occurs twice in SEQRES": 2,
@@ -37,13 +37,14 @@
     "G_dev": 2,
     "G_test": 3,
     "H_dev": 1545,
-    "H_test": 1515,
+    "H_test": 1516,
     "K_dev": 1068,
     "K_test": 1031,
     "L_dev": 347,
     "L_test": 323
   },
   "corrected": {
+    "cdr12_insertion_order": 11,
     "cdr1_35_insertion": 28,
     "fr3_single_gap_at_85": 9
   }

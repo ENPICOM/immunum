@@ -38,6 +38,13 @@ favour stays in the reference as it is: the tools are wrong there.
 | Long shifts that move Cys 23, Trp 41 or Cys 104 off its position, with the residue close by (for example 6NM6, 5UEA, 6CK9) | 271 before removing duplicates | IMGT error that can't be corrected (the shift's start is unknown), dropped (`misplaced_anchor`). Domains with no such residue nearby are mutants and kept |
 | CDR gaps in places IMGT's gap order doesn't allow, or labels past 128 (for example 3K74, 1GHF) | 50 before removing duplicates | IMGT error, dropped (`breaks_cdr_rules`). Checked only for CDRs at or below base length with both flanking residues present |
 | Structure ends inside CDR3, so IMGT numbers the observed residues one after another (for example 5VJ6, 5KAN) | 80 before removing duplicates | Positions can't be known without the CDR3 length, dropped |
+| CDR1 and CDR2 insertions all after 32 or 60 (for example 1I3U, 3K3Q) | 11 | Convention. IMGT's chart only gives an order for CDR3; ANARCI, AntPack, GRACER and immunum all apply it to CDR1 and CDR2 too (33.1, 32.1, 33.2, ... and 61.1, 60.1, 61.2, ...). That's the agreed standard, so the reference is relabelled to it (`cdr12_insertion_order`) |
+| An extra framework 1 residue, which IMGT labels 4A (for example 1RHH, 1T2Q) | 8 | Kept as IMGT has it. No rule covers framework insertions and every tool numbers these differently; a stretch goal |
+| Shark IgNAR V domains (VNAR) | 5 | Kept as IMGT has it. No tool here supports VNAR; a stretch goal |
+
+The remaining domains where every tool disagrees with IMGT, about 110 in small groups of 1 to 8
+across framework 3, CDR3 and FR4, haven't been reviewed yet one by one. Every tool loses the same
+domains there, so they don't change how the tools compare.
 
 Kaas Q., Ruiz M., Lefranc M.-P. IMGT/3Dstructure-DB and IMGT/StructuralQuery. Nucleic Acids Res. 32, D208-D210
 (2004). Ehrenmann F., Kaas Q., Lefranc M.-P. Nucleic Acids Res. 38, D301-D307 (2010).
