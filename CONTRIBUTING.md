@@ -39,7 +39,10 @@ task test-rust    # test only rust code
 task test-python  # test only python code, including the Python examples in README.md and docs/
 task test-wasm    # test only the JavaScript bindings
 task test         # test all code
-task ci           # everything CI runs, including a strict docs build
+task ci           # everything CI runs, including a strict docs build, but the DuckDB extension
+task test-duckdb  # the DuckDB extension in duckdb/: lints, SQL tests, checks against the fixtures
+                  # and the Polars plugin, and its Wasm build in DuckDB-Wasm, which needs
+                  # Emscripten and Node (CI's `duckdb` job); see duckdb/README.md
 ```
 
 ### Linting
@@ -86,6 +89,8 @@ $ task | grep benchmark
 * benchmark-accuracy:           Accuracy benchmark across all fixtures (1k sequences, 7 rounds each)
 * benchmark-cli:                Speed benchmark using Criterion (benches/speed_benchmark.rs)
 * benchmark-comparison:         Speed + correctness benchmark: immunum vs antpack vs anarci (1k IGH sequences)
+* benchmark-duckdb-correctness: Correctness of the DuckDB extension: accuracy on every fixture against BENCHMARKS.toml, and agreement with the Polars plugin field for field
+* benchmark-duckdb-speed:       Speed of the DuckDB extension next to the Python API and the Polars plugin: sizes 100..1M, 7 rounds, H/imgt with IGH, IG and all chains. Pass CLI_ARGS to sizes.py, e.g. -- --sizes 100 1000
 * benchmark-speed:              Speed benchmark: sizes 100..1M, 3 rounds, H/imgt. Pass CLI_ARGS to filter tools, e.g. -- --tools immunum
 * benchmark-speed-polars:       Speed benchmark for immunum polars across all chain/scheme fixtures
 * plots:                        Produce plots from benchmark results

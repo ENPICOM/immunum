@@ -103,6 +103,45 @@ tasks:
         cmds:
             - node --test tests/test_wasm.mjs
 
+    test-duckdb:
+        desc: "Lint and test the DuckDB extension in duckdb/: Rust and SQL tests, the fixtures and the Polars plugin, and the Wasm build in DuckDB-Wasm (needs Emscripten and Node)"
+        # Its own Cargo workspace, whose root holds no package, so cargo runs from there
+        dir: duckdb
+        deps:
+            # The check against the Polars plugin numbers 350,000 rows, so in release
+            - task: build-ci
+              vars: { PROFILE: "release" }
+        cmds:
+            - cargo fmt --check
+            # --workspace: the default members are only the loadable library, not the functions
+            - cargo clippy --workspace --all-targets -- -D warnings
+            - cargo test --workspace
+            - task: build-duckdb
+            # The template skips its tests on linux_amd64, for a test-runner wheel problem of
+            # older DuckDB releases; run them everywhere
+            - make test_release SKIP_TESTS=0
+            - uv run --no-sync --with duckdb==2.0.0 --with pyarrow python bench/bench.py --skip-speed
+            - task: test-duckdb-wasm
+
+    test-duckdb-wasm:
+        desc: "Build the DuckDB extension for DuckDB-Wasm (wasm_eh) and load it in DuckDB-Wasm under Node. Needs Emscripten (6.0.9, as DuckDB-Wasm is built with), Node, and `rustup target add wasm32-unknown-emscripten`"
+        dir: duckdb
+        preconditions:
+            - sh: command -v emcc && command -v node
+              msg: "Emscripten (emsdk 6.0.9) and Node are needed: https://emscripten.org/docs/getting_started/downloads.html"
+        env:
+            EXTENSION: build/wasm_eh/release/immunum.duckdb_extension.wasm
+        cmds:
+            - make configure release DUCKDB_PLATFORM=wasm_eh
+            # The DuckDB-Wasm build in package.json is the one with the DuckDB version of TARGET_DUCKDB_VERSION
+            - npm ci --prefix test/wasm --ignore-scripts
+            - node --test test/wasm/test_wasm.mjs
+
+    build-duckdb:
+        desc: "Build the DuckDB extension in duckdb/, in release"
+        dir: duckdb
+        cmd: make configure release
+
     test:
         aliases: [t]
         vars:
@@ -242,11 +281,35 @@ tasks:
               --rounds 3 --output ./resources/benchmark_results/results_speed.csv \
               --timeout 10m --no-correctness-check {{.CLI_ARGS}}
 
+    benchmark-duckdb-correctness:
+        desc: "Correctness of the DuckDB extension: accuracy on every fixture against BENCHMARKS.toml, and agreement with the Polars plugin field for field"
+        deps: [build-benchmark, build-duckdb]
+        cmd: >-
+            uv run --no-sync --with duckdb==2.0.0 --with pyarrow
+            python duckdb/bench/bench.py --skip-speed
+            --output ./resources/benchmark_results/results_duckdb_correctness.csv
+
+    benchmark-duckdb-speed:
+        desc: "Speed of the DuckDB extension next to the Python API and the Polars plugin: sizes 100..1M, 7 rounds, H/imgt with IGH, IG and all chains. Pass CLI_ARGS to sizes.py, e.g. -- --sizes 100 1000"
+        deps: [build-benchmark, build-duckdb]
+        vars:
+            OUTPUT: ./resources/benchmark_results/results_duckdb_speed.csv
+        cmds:
+            - rm -f {{.OUTPUT}}
+            - >-
+                uv run --no-sync --with duckdb==2.0.0
+                python duckdb/bench/sizes.py run
+                --extension duckdb/build/release/immunum.duckdb_extension
+                --out {{.OUTPUT}} {{.CLI_ARGS}}
+            - uv run --no-sync python duckdb/bench/sizes.py report {{.OUTPUT}}
+
     benchmark:
         desc: "Run all benchmarks and produce plots for them"
         cmds:
             - task: benchmark-accuracy
             - task: benchmark-speed
+            - task: benchmark-duckdb-correctness
+            - task: benchmark-duckdb-speed
             - task: plots
 
     plots:

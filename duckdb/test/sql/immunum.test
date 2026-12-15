@@ -1,0 +1,173 @@
+# name: test/sql/immunum.test
+# description: the immunum numbering and segmentation functions
+# group: [immunum]
+
+# Before we load the extension, this will fail
+statement error
+SELECT immunum_number('A', ['H'], 'IMGT');
+----
+Catalog Error: Scalar Function with name immunum_number does not exist!
+
+require immunum
+
+statement ok
+CREATE TABLE sequences AS SELECT * FROM (VALUES
+    (1, 'QVQLVQSGAEVKRPGSSVTVSCKASGGSFSTYALSWVRQAPGRGLEWMGGVIPLLTITNYAPRFQGRITITADRSTSTAYLELNSLRPEDTAVYYCAREGTTGKPIGAFAHWGQGTLVTVSS'),
+    (2, 'DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK'),
+    (3, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'),
+    (4, 'X1'),
+    (5, NULL)
+) t(id, sequence);
+
+# A numbering per sequence; a sequence that can't be numbered sets only error and error_kind,
+# and a NULL sequence gives NULL
+query ITTIIIIT
+SELECT id, n.chain, n.scheme, len(n.numbering), n.query_start, n.query_end, n IS NULL, n.error_kind
+FROM (SELECT id, immunum_number(sequence, ['IGH', 'IGK', 'IGL'], 'IMGT') AS n FROM sequences)
+ORDER BY id;
+----
+1	H	IMGT	122	0	121	false	NULL
+2	K	IMGT	107	0	106	false	NULL
+3	NULL	NULL	NULL	NULL	NULL	false	low_confidence
+4	NULL	NULL	NULL	NULL	NULL	false	invalid_sequence
+5	NULL	NULL	NULL	NULL	NULL	true	NULL
+
+# One {position, residue} per numbered residue, in sequence order, rebuilding the sequence
+query TTT
+SELECT n.numbering[1].position, n.numbering[-1].position,
+       list_reduce(list_transform(n.numbering, lambda r: r.residue), lambda a, b: a || b) = sequence
+FROM (SELECT sequence, immunum_number(sequence, ['H'], 'IMGT') AS n FROM sequences WHERE id = 1);
+----
+1	128	true
+
+# Kabat insertions carry their letter
+query T
+SELECT list_filter(n.numbering, lambda r: r.position LIKE '82%').list_transform(lambda r: r.position)
+FROM (SELECT immunum_number(sequence, chains := ['H'], scheme := 'kabat') AS n FROM sequences WHERE id = 1);
+----
+[82, 82A, 82B, 82C]
+
+# The error message is immunum's
+query T
+SELECT immunum_number(sequence, ['H'], 'IMGT').error FROM sequences WHERE id = 4;
+----
+sequence length 2 is below minimum 30
+
+# min_confidence defaults to 0.5; lowering it numbers more
+query II
+SELECT count(immunum_number(sequence, ['H', 'K'], 'IMGT').chain),
+       count(immunum_number(sequence, ['H', 'K'], 'IMGT', min_confidence := 0.0).chain)
+FROM sequences;
+----
+2	3
+
+# The FR/CDR segments
+query TTTTTTTTTTT
+SELECT unnest(immunum_segment(sequence, chains := ['K'], scheme := 'kabat')) FROM sequences WHERE id = 2;
+----
+(empty)	DIQMTQSPSSLSASVGDRVTITC	RASQDVNTAVA	WYQQKPGKAPKLLIY	SASFLYS	GVPSRFSGSRSGTDFTLTISSLQPEDFATYYC	QQHYTTPPT	FGQGTKVEIK	(empty)	NULL	NULL
+
+query TT
+SELECT s.cdr3, s.error_kind
+FROM (SELECT id, immunum_segment(sequence, ['IGH', 'IGK', 'IGL'], 'IMGT') AS s FROM sequences)
+ORDER BY id;
+----
+AREGTTGKPIGAFAH	NULL
+QQHYTTPPT	NULL
+NULL	low_confidence
+NULL	invalid_sequence
+NULL	NULL
+
+statement ok
+CREATE TABLE scfv AS SELECT a.sequence || 'GGGGSGGGGSGGGGS' || b.sequence AS sequence
+FROM sequences a, sequences b WHERE a.id = 1 AND b.id = 2;
+
+# Every domain of an scFv, ordered by position
+query TIII
+SELECT d.chain, d.query_start, d.query_end, len(d.numbering)
+FROM (SELECT unnest(immunum_number_domains(sequence, ['H', 'K'], 'IMGT')) AS d FROM scfv);
+----
+H	0	121	122
+K	137	243	107
+
+# The domains' segments in order rebuild the sequence
+query IT
+SELECT len(s), list_reduce(list_transform(s, lambda d: concat_ws('', d.prefix, d.fr1, d.cdr1, d.fr2, d.cdr2, d.fr3, d.cdr3, d.fr4, d.postfix)), lambda a, b: a || b) = sequence
+FROM (SELECT sequence, immunum_segment_domains(sequence, ['H', 'K'], 'IMGT') AS s FROM scfv);
+----
+2	true
+
+# A sequence without a domain gives a list of one error struct
+query IT
+SELECT len(d), d[1].error_kind
+FROM (SELECT immunum_number_domains(sequence, ['H'], 'IMGT') AS d FROM sequences WHERE id = 4);
+----
+1	invalid_sequence
+
+query IT
+SELECT len(d), d[1].error_kind
+FROM (SELECT immunum_segment_domains(sequence, ['H'], 'IMGT') AS d FROM sequences WHERE id = 3);
+----
+1	low_confidence
+
+# More rows than a chunk (2048), alternating chains, so every chunk holds both
+query III
+SELECT count(*), count(*) FILTER (n.chain = 'H'), count(*) FILTER (n.chain = 'K')
+FROM (
+    SELECT immunum_number(CASE WHEN i % 2 = 0 THEN h.sequence ELSE k.sequence END, ['ig'], 'IMGT') AS n
+    FROM range(5000) r(i), sequences h, sequences k
+    WHERE h.id = 1 AND k.id = 2
+);
+----
+5000	2500	2500
+
+# The settings are checked once, when the query is bound
+statement error
+SELECT immunum_number(sequence, ['Z'], 'IMGT') FROM sequences;
+----
+Invalid Input Error: immunum_number: unknown chain 'Z'
+
+statement error
+SELECT immunum_segment(sequence, ['TRA'], 'kabat') FROM sequences;
+----
+Kabat scheme only supported for antibody chains
+
+statement error
+SELECT immunum_number(sequence, ['H'], 'nope') FROM sequences;
+----
+Invalid Input Error: immunum_number: unknown scheme
+
+statement error
+SELECT immunum_number(sequence, ['H'], 'IMGT', 1.5) FROM sequences;
+----
+min_confidence must be in [0, 1]
+
+statement error
+SELECT immunum_number(sequence, [sequence], 'IMGT') FROM sequences;
+----
+`chains` must be a constant
+
+statement error
+SELECT immunum_number(sequence, ['H', NULL], 'IMGT') FROM sequences;
+----
+`chains` must not hold NULL
+
+# Every function is documented
+query TT
+SELECT DISTINCT function_name, function_type
+FROM duckdb_functions()
+WHERE function_name LIKE 'immunum\_%' ESCAPE '\'
+ORDER BY function_name;
+----
+immunum_number	scalar
+immunum_number_domains	scalar
+immunum_segment	scalar
+immunum_segment_domains	scalar
+
+query I
+SELECT count(*)
+FROM duckdb_functions()
+WHERE function_name LIKE 'immunum\_%' ESCAPE '\'
+  AND (description IS NULL OR coalesce(len(examples), 0) = 0 OR categories != ['immunum']);
+----
+0

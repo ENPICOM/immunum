@@ -1,0 +1,26 @@
+# The immunum DuckDB extension, from https://github.com/duckdb/extension-template-rs.
+# Its own workspace, so the extension's dependencies and `cargo build` stay out of the immunum crate.
+[workspace]
+members = ["crates/core", "crates/native", "crates/wasm"]
+default-members = ["crates/native"]
+resolver = "3"
+
+[workspace.package]
+version = "2.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/ENPICOM/immunum"
+
+[workspace.dependencies]
+duckdb-neo = { version = "=0.20000.1", features = ["build-extension"] }
+# The struct derives `duckdb-neo` uses, for those it doesn't re-export
+duckdb-loadable-macros = "=1.20000.1"
+# The library, without the default `cli` feature
+immunum = { path = "..", default-features = false }
+immunum_duckdb_core = { path = "crates/core" }
+
+# As immunum's own release profile, so benchmarks compare like with like
+[profile.release]
+codegen-units = 1
+lto = "fat"
+strip = true
