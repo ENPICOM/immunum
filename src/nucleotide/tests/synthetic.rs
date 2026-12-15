@@ -175,7 +175,7 @@ fn assert_run_error_repaired(
     let (got, clean) = assert_repaired(read, dna, protein);
     assert_residues(&got, protein);
     let segments = nt(Scheme::IMGT).segment(read).unwrap();
-    assert_segmented(&segments, read, protein);
+    assert_segmented(&segments, read, protein, got.strand);
     let [frameshift] = got.frameshifts.as_slice() else {
         panic!("one frameshift expected: {:?}", got.frameshifts);
     };
@@ -184,12 +184,15 @@ fn assert_run_error_repaired(
 }
 
 // `segment` on nucleotide input: the regions' amino acids, frameshifts repaired, are exactly
-// protein mode's regions of `protein`, and their bases rebuild `dna` (the domain's strand)
+// protein mode's regions of `protein`, and their bases rebuild `dna` (the domain's strand, which
+// is `strand`)
 fn assert_segmented(
-    (bases, amino_acids): &(SegmentResult, SegmentResult),
+    (bases, amino_acids, got_strand): &(SegmentResult, SegmentResult, Strand),
     dna: &str,
     protein: &str,
+    strand: Strand,
 ) {
+    assert_eq!(*got_strand, strand);
     let expected = ProteinAnnotator::new(IG_CHAINS, Scheme::IMGT, Some(0.0))
         .unwrap()
         .segment(protein)
@@ -450,7 +453,7 @@ fn nt_aho_light_tail_stays_out_of_the_next_domain() {
     let segments = nt(Scheme::Aho).segment_domains(&read).unwrap();
     let rebuilt: String = segments
         .iter()
-        .map(|(bases, _)| bases.regions().map(|(_, bases)| bases).concat())
+        .map(|(bases, ..)| bases.regions().map(|(_, bases)| bases).concat())
         .collect();
     assert_eq!(rebuilt, read, "the domains' bases rebuild the read");
 }
@@ -938,8 +941,8 @@ fn nt_stop_codon_is_kept_not_avoided() {
 fn nt_segment_gives_bases_and_amino_acids() {
     for (dna, protein, cdr3) in FIXTURES {
         let got = nt(Scheme::IMGT).segment(dna).unwrap();
-        assert_segmented(&got, dna, protein);
-        let (bases, amino_acids) = got;
+        assert_segmented(&got, dna, protein, Strand::Forward);
+        let (bases, amino_acids, _) = got;
         assert_eq!(amino_acids.cdr3, cdr3);
         assert_eq!((bases.prefix.as_str(), bases.postfix.as_str()), ("", ""));
     }
@@ -950,20 +953,21 @@ fn nt_segment_gives_bases_and_amino_acids() {
 fn nt_segment_keeps_flanking_bases_untranslated() {
     let read = format!("GATTACA{HEAVY_DNA}{IGHM_CH1_START}");
     let got = nt(Scheme::IMGT).segment(&read).unwrap();
-    let (bases, _) = &got;
+    let (bases, ..) = &got;
     assert_eq!(bases.prefix, "GATTACA");
     assert_eq!(bases.postfix, IGHM_CH1_START);
-    assert_segmented(&got, &read, HEAVY_PROTEIN);
+    assert_segmented(&got, &read, HEAVY_PROTEIN, Strand::Forward);
 }
 
 // A reverse-strand read is numbered on its reverse complement, and the codon spans index that
-// strand. So segment gives the forward protein's regions, and their bases, joined, rebuild the
-// reverse complement of the read passed in (the forward `dna`), not the read itself.
+// strand. So segment reports the reverse strand and gives the forward protein's regions, and their
+// bases, joined, rebuild the reverse complement of the read passed in (the forward `dna`), not the
+// read itself.
 #[test]
 fn nt_segment_of_a_reverse_read_is_in_the_domains_orientation() {
     for (dna, protein, _) in FIXTURES {
         let got = nt(Scheme::IMGT).segment(&reverse_complement(dna)).unwrap();
-        assert_segmented(&got, dna, protein);
+        assert_segmented(&got, dna, protein, Strand::Reverse);
     }
 }
 
@@ -977,10 +981,15 @@ fn nt_segment_domains_of_an_scfv() {
     let [heavy, kappa] = domains.as_slice() else {
         panic!("two domains expected: {domains:?}");
     };
-    assert_segmented(heavy, HEAVY_DNA, HEAVY_PROTEIN);
-    let (kappa_bases, _) = kappa;
+    assert_segmented(heavy, HEAVY_DNA, HEAVY_PROTEIN, Strand::Forward);
+    let (kappa_bases, ..) = kappa;
     assert_eq!(kappa_bases.prefix, linker);
-    assert_segmented(kappa, &format!("{linker}{KAPPA_DNA}"), KAPPA_PROTEIN);
+    assert_segmented(
+        kappa,
+        &format!("{linker}{KAPPA_DNA}"),
+        KAPPA_PROTEIN,
+        Strand::Forward,
+    );
 }
 
 // A nucleotide result keeps its strand, frameshifts, amino acids and bases through JSON

@@ -139,19 +139,23 @@ impl Annotator {
     }
 
     /// Segment a sequence into FR/CDR regions, twice: the regions' bases, then their amino acids,
-    /// frameshifts repaired. The bases around the domain aren't translated, so only the bases have
-    /// them, in the prefix and postfix.
-    pub fn segment(&self, sequence: &str) -> Result<(SegmentResult, SegmentResult), SequenceError> {
+    /// frameshifts repaired, and the strand the domain was read on, which the bases are from. The
+    /// bases around the domain aren't translated, so only the bases have them, in the prefix and
+    /// postfix.
+    pub fn segment(
+        &self,
+        sequence: &str,
+    ) -> Result<(SegmentResult, SegmentResult, Strand), SequenceError> {
         let sequence = DnaSequence::new(sequence)?;
 
         let numbering = self.best_domain(&sequence)?.numbered_as(self.scheme);
-        let (mut dna_seg_result, aa_seg_result) = numbering.segment(&sequence);
+        let (mut dna_seg_result, aa_seg_result, strand) = numbering.segment(&sequence);
 
         let seq = sequence.sequence(numbering.strand);
         dna_seg_result.prefix = seq[0..numbering.query_start].to_string();
         dna_seg_result.postfix = seq[numbering.query_end + 1..seq.len()].to_string();
 
-        Ok((dna_seg_result, aa_seg_result))
+        Ok((dna_seg_result, aa_seg_result, strand))
     }
 
     /// Every domain in `sequence` numbered under this annotator's scheme, ordered by position; see
@@ -163,14 +167,16 @@ impl Annotator {
     }
 
     /// The FR/CDR split of every domain in `sequence`, ordered by position, as
-    /// [`Annotator::segment`] gives it; see [`Annotator::domains`] for how they're found. Every base
-    /// lands in exactly one domain's segments: a domain's prefix holds the bases since the previous
-    /// domain (or the start of the sequence), and only the last domain has the bases after it as its
-    /// postfix. See [`Annotator::domains`] for the error when there is no domain.
+    /// [`Annotator::segment`] gives it: the domain's bases, its amino acids and the strand it was
+    /// read on, which is the same for every domain. See [`Annotator::domains`] for how they're
+    /// found. Every base lands in exactly one domain's segments: a domain's prefix holds the bases
+    /// since the previous domain (or the start of the sequence), and only the last domain has the
+    /// bases after it as its postfix. See [`Annotator::domains`] for the error when there is no
+    /// domain.
     pub fn segment_domains(
         &self,
         sequence: &str,
-    ) -> Result<Vec<(SegmentResult, SegmentResult)>, SequenceError> {
+    ) -> Result<Vec<(SegmentResult, SegmentResult, Strand)>, SequenceError> {
         let sequence = DnaSequence::new(sequence)?;
 
         let numbering_results = self.number_domains_of_sequence(&sequence)?;
@@ -184,13 +190,13 @@ impl Annotator {
                 } else {
                     numbering.query_end + 1
                 };
-                let (mut dna_seg_result, aa_seg_result) = numbering.segment(&sequence);
+                let (mut dna_seg_result, aa_seg_result, strand) = numbering.segment(&sequence);
                 let seq = sequence.sequence(numbering.strand);
                 dna_seg_result.prefix = seq[start..numbering.query_start].to_string();
                 dna_seg_result.postfix = seq[numbering.query_end + 1..end].to_string();
 
                 start = end;
-                (dna_seg_result, aa_seg_result)
+                (dna_seg_result, aa_seg_result, strand)
             })
             .collect())
     }

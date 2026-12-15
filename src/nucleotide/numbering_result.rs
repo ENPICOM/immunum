@@ -6,7 +6,7 @@ use super::dna_sequence::DnaSequence;
 use crate::numbering::{region_for_position, POSTFIX, PREFIX, SEGMENT_NAMES};
 use crate::types::{Chain, Position, Scheme};
 
-// Segmenting gives two, the domain's bases and its amino acids
+// Segmenting gives two, the domain's bases and its amino acids, with the strand the bases are on
 pub use crate::types::SegmentResult;
 
 use serde::{Deserialize, Serialize};
@@ -50,7 +50,7 @@ impl NumberingResult {
         self.positions.iter().zip(self.translated.chars())
     }
 
-    pub(super) fn segment(&self, sequence: &DnaSequence) -> (SegmentResult, SegmentResult) {
+    pub(super) fn segment(&self, sequence: &DnaSequence) -> (SegmentResult, SegmentResult, Strand) {
         // Each codon's bases and amino acid go to the segment its position is in
         let mut bases: [String; 9] = Default::default();
         let mut amino_acids: [String; 9] = Default::default();
@@ -65,7 +65,11 @@ impl NumberingResult {
             amino_acids[segment].push(amino_acid);
         }
 
-        (segment_result(bases), segment_result(amino_acids))
+        (
+            segment_result(bases),
+            segment_result(amino_acids),
+            self.strand,
+        )
     }
 }
 
