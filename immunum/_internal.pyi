@@ -33,6 +33,33 @@ class _Annotator:
     def segment(self, sequence: str): ...
     def segment_domains(self, sequence: str): ...
 
+class _NucleotideAnnotator:
+    def __init__(
+        self,
+        chains: list[str],
+        scheme: str,
+        min_confidence: float | None = None,
+        repair_frameshifts: bool = True,
+        reverse_complement: bool = True,
+    ) -> None:
+        """Create a _NucleotideAnnotator for the given chains and numbering scheme.
+
+        Args:
+            chains: Chain types to consider during auto-detection, as for `_Annotator`.
+            scheme: Numbering scheme, as for `_Annotator`.
+            min_confidence: Minimum confidence score (0.0–1.0) below which
+                sequences are treated as unrecognized.
+            repair_frameshifts: Whether codons of 1, 2, 4 or 5 bases repair
+                frameshifts; without it every codon has 3 bases.
+            reverse_complement: Whether a read is aligned on its reverse complement
+                as well as on the read as given.
+        """
+        ...
+    def number(self, sequence: str): ...
+    def number_domains(self, sequence: str): ...
+    def segment(self, sequence: str): ...
+    def segment_domains(self, sequence: str): ...
+
 def _regions_for(scheme: str, chain: str) -> dict[str, tuple[int, int]]: ...
 def _scheme_supports_chain(scheme: str, chain: str) -> bool: ...
 def _run_cli() -> int: ...

@@ -3,12 +3,13 @@ use postcard::{from_bytes, to_allocvec};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList};
+use pyo3::types::{PyBytes, PyDict, PyList, PyType};
 
 use crate::annotator::{per_domain, Annotator, NumberingResult, SegmentResult};
 use crate::error::SequenceError;
+use crate::nucleotide::{self, FrameshiftKind, Strand};
 use crate::numbering::{region_spans, SEGMENT_NAMES};
-use crate::types::scheme_supports_chain;
+use crate::types::{scheme_supports_chain, Chain, Scheme};
 
 create_exception!(
     immunum,
@@ -177,6 +178,189 @@ impl Annotator {
     }
 }
 
+/// [`nucleotide::Annotator`] as Python's `_NucleotideAnnotator`, with the arguments that made it, so
+/// pickling makes it again from them
+#[pyclass(name = "_NucleotideAnnotator", module = "immunum._internal", frozen)]
+struct NucleotideAnnotator {
+    annotator: nucleotide::Annotator,
+    chains: Vec<Chain>,
+    scheme: Scheme,
+    min_confidence: Option<f32>,
+    repair_frameshifts: bool,
+    reverse_complement: bool,
+}
+
+/// The constructor arguments `__reduce__` gives pickle
+type NucleotideAnnotatorArgs = (Vec<String>, String, Option<f32>, bool, bool);
+
+fn strand_name(strand: Strand) -> &'static str {
+    match strand {
+        Strand::Forward => "forward",
+        Strand::Reverse => "reverse",
+    }
+}
+
+// What `NucleotideAnnotator.number` returns: the numbering, or the error with every other field None
+fn nucleotide_numbering_dict(
+    py: Python<'_>,
+    result: crate::Result<nucleotide::NumberingResult, SequenceError>,
+) -> PyResult<Bound<'_, PyDict>> {
+    let dict = PyDict::new(py);
+    match result {
+        Ok(result) => {
+            let numbering = PyDict::new(py);
+            let codon_spans = PyDict::new(py);
+            for ((pos, aa), span) in result.residues().zip(&result.codon_spans) {
+                numbering.set_item(pos.to_string(), aa.to_string())?;
+                codon_spans.set_item(pos.to_string(), (span.start, span.end))?;
+            }
+            let frameshifts = PyList::empty(py);
+            for frameshift in &result.frameshifts {
+                let (kind, length) = match frameshift.kind {
+                    FrameshiftKind::Insertion(length) => ("insertion", length),
+                    FrameshiftKind::Deletion(length) => ("deletion", length),
+                };
+                let item = PyDict::new(py);
+                item.set_item("position", result.positions[frameshift.idx].to_string())?;
+                item.set_item("kind", kind)?;
+                item.set_item("length", length)?;
+                item.set_item("imputed", frameshift.imputed)?;
+                frameshifts.append(item)?;
+            }
+            dict.set_item("chain", result.chain.to_string())?;
+            dict.set_item("scheme", result.scheme.to_string())?;
+            dict.set_item("confidence", result.confidence)?;
+            dict.set_item("numbering", numbering)?;
+            dict.set_item("query_start", result.query_start)?;
+            dict.set_item("query_end", result.query_end)?;
+            dict.set_item("strand", strand_name(result.strand))?;
+            dict.set_item("codon_spans", codon_spans)?;
+            dict.set_item("frameshifts", frameshifts)?;
+            dict.set_item("translated", result.translated.as_str())?;
+            dict.set_item("is_productive", result.is_productive)?;
+            set_error(&dict, None)?;
+        }
+        Err(e) => {
+            for field in [
+                "chain",
+                "scheme",
+                "confidence",
+                "numbering",
+                "query_start",
+                "query_end",
+                "strand",
+                "codon_spans",
+                "frameshifts",
+                "translated",
+                "is_productive",
+            ] {
+                dict.set_item(field, py.None())?;
+            }
+            set_error(&dict, Some(&e))?;
+        }
+    }
+    Ok(dict)
+}
+
+/// What `NucleotideAnnotator.segment` returns: the bases and the amino acids, both `segment` dicts,
+/// and the strand's name
+type NucleotideSegments<'py> = (Bound<'py, PyDict>, Bound<'py, PyDict>, Option<&'static str>);
+
+// What `NucleotideAnnotator.segment` returns: `(bases, amino_acids, strand)`, or the error in both
+// dicts and strand None
+fn nucleotide_segments(
+    py: Python<'_>,
+    result: crate::Result<(SegmentResult, SegmentResult, Strand), SequenceError>,
+) -> PyResult<NucleotideSegments<'_>> {
+    Ok(match result {
+        Ok((bases, amino_acids, strand)) => (
+            segment_dict(py, Ok(bases))?,
+            segment_dict(py, Ok(amino_acids))?,
+            Some(strand_name(strand)),
+        ),
+        Err(e) => {
+            let failed = segment_dict(py, Err(e))?;
+            (failed.copy()?, failed, None)
+        }
+    })
+}
+
+#[pymethods]
+impl NucleotideAnnotator {
+    #[new]
+    #[pyo3(signature = (chains, scheme, min_confidence=None, repair_frameshifts=true, reverse_complement=true))]
+    fn new(
+        chains: Vec<String>,
+        scheme: &str,
+        min_confidence: Option<f32>,
+        repair_frameshifts: bool,
+        reverse_complement: bool,
+    ) -> PyResult<Self> {
+        let chains = Chain::parse_names(chains.iter().map(String::as_str)).map_err(raise)?;
+        let scheme: Scheme = scheme.parse().map_err(raise)?;
+        let annotator = nucleotide::Annotator::new(
+            &chains,
+            scheme,
+            repair_frameshifts,
+            reverse_complement,
+            min_confidence,
+        )
+        .map_err(raise)?;
+        Ok(Self {
+            annotator,
+            chains,
+            scheme,
+            min_confidence,
+            repair_frameshifts,
+            reverse_complement,
+        })
+    }
+
+    fn number<'py>(&self, py: Python<'py>, sequence: &str) -> PyResult<Bound<'py, PyDict>> {
+        nucleotide_numbering_dict(py, self.annotator.number(sequence))
+    }
+
+    /// One `number` result per domain, or a single error result when `sequence` is invalid
+    fn number_domains<'py>(&self, py: Python<'py>, sequence: &str) -> PyResult<Bound<'py, PyList>> {
+        let dicts = per_domain(self.annotator.number_domains(sequence))
+            .into_iter()
+            .map(|result| nucleotide_numbering_dict(py, result))
+            .collect::<PyResult<Vec<_>>>()?;
+        PyList::new(py, dicts)
+    }
+
+    fn segment<'py>(&self, py: Python<'py>, sequence: &str) -> PyResult<NucleotideSegments<'py>> {
+        nucleotide_segments(py, self.annotator.segment(sequence))
+    }
+
+    /// One `segment` result per domain, or a single error result when `sequence` is invalid
+    fn segment_domains<'py>(
+        &self,
+        py: Python<'py>,
+        sequence: &str,
+    ) -> PyResult<Vec<NucleotideSegments<'py>>> {
+        per_domain(self.annotator.segment_domains(sequence))
+            .into_iter()
+            .map(|result| nucleotide_segments(py, result))
+            .collect()
+    }
+
+    /// Pickled as the class and the arguments that made it
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> (Bound<'py, PyType>, NucleotideAnnotatorArgs) {
+        let this = slf.get();
+        (
+            slf.get_type(),
+            (
+                this.chains.iter().map(ToString::to_string).collect(),
+                this.scheme.to_string(),
+                this.min_confidence,
+                this.repair_frameshifts,
+                this.reverse_complement,
+            ),
+        )
+    }
+}
+
 /// Region boundaries as `{region: (start, end)}`, both ends inclusive, keyed by the region names
 /// `segment` uses.
 #[pyfunction]
@@ -215,6 +399,7 @@ fn _internal(py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("Error", py.get_type::<Error>())?;
     m.add_class::<Annotator>()?;
+    m.add_class::<NucleotideAnnotator>()?;
     m.add_function(wrap_pyfunction!(_regions_for, m)?)?;
     m.add_function(wrap_pyfunction!(_scheme_supports_chain, m)?)?;
     #[cfg(feature = "cli")]

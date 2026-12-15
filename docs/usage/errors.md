@@ -24,6 +24,12 @@ Match on the code, not the message: messages are for people and can be reworded.
 `number_domains` and `segment_domains` never return an empty list: a sequence without a domain, or
 an invalid one, gives a single result with the error set.
 
+Python's `NucleotideAnnotator` (experimental) counts bases instead of residues: a read is
+`invalid_sequence` when it is shorter than 90 or longer than 30,000 bases, or holds a character
+other than A, C, G, T, U or N, and a domain shorter than 90 bases is `domain_too_short`.
+Lowercase bases are valid, but a read holding any is copied to uppercase first, so uppercase
+reads are faster.
+
 ## Python
 
 A setup mistake raises `immunum.Error`, a `ValueError`, with the code as `kind`. A failed result

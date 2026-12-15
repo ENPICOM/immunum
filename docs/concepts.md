@@ -391,17 +391,5 @@ its settings, so it works with thread and process pools; see
 
 ### How do I number nucleotide sequences?
 
-Translate them to amino acids first, in the right frame; immunum numbers protein sequences only.
-A DNA sequence is all letters, so it isn't rejected as invalid, but it is scored as amino acids
-and comes back `low_confidence`. Remove stop codons (`*`) from the translation: `*` is an invalid
-character.
-
-```python
-from immunum import Annotator
-
-# The first 147 nucleotides of a human IGHV1 gene
-dna = "CAGGTGCAGCTGGTGCAGTCTGGGGCTGAGGTGAAGAAGCCTGGGTCCTCGGTGAAGGTCTCCTGCAAGGCTTCTGGAGGCACCTTCAGCAGCTATGCTATCAGCTGGGTGCGACAGGCCCCTGGACAAGGGCTTGAGTGGATGGGA"
-
-result = Annotator(chains=["ig"], scheme="imgt").number(dna)
-assert result.error_kind == "low_confidence"
-```
+Use `NucleotideAnnotator` (experimental). It translates a read as it aligns it, on either strand,
+and repairs frameshifts; see [Nucleotide sequences](usage/python.md#nucleotide-sequences-experimental).

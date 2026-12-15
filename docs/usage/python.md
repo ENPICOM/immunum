@@ -100,6 +100,74 @@ Every residue lands in exactly one domain's regions: a domain's `prefix` holds t
 the previous domain, and only the last domain has a `postfix`. How domains are found, and a caveat
 about IMGT position 1 after a linker, are in [Multiple domains](../concepts.md#multiple-domains).
 
+## Nucleotide sequences (experimental)
+
+`NucleotideAnnotator` numbers DNA or RNA reads directly, with the same chains, scheme and
+`min_confidence` as `Annotator`. It aligns a read codon by codon, both as given and as its reverse
+complement, and repairs frameshifts as it aligns, so a read with a lost or extra base gets the
+positions its protein would get. Each position's amino acid is in `numbering` and its codon's bases
+in `codon_spans`; every repair is reported in `frameshifts`:
+
+```python
+from immunum import Frameshift, NucleotideAnnotator
+
+# IGHV3-23, IGHD3-16 and IGHJ4: codon 1 through FR4
+read = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+
+annotator = NucleotideAnnotator(chains=["ig"], scheme="imgt")
+result = annotator.number(read)
+assert result.chain == "H"
+assert result.strand == "forward"
+assert result.numbering["1"] == "E"
+assert result.codon_spans["1"] == (0, 3)  # read[0:3], end exclusive
+assert result.is_productive
+
+# One base lost in FR3: the codon at position 81 has two bases, and the frame continues after it
+damaged = read[:217] + read[218:]
+result = annotator.number(damaged)
+assert result.frameshifts == [Frameshift(position="81", kind="deletion", length=1, imputed=False)]
+assert not result.is_productive  # a frameshift or a stop codon
+```
+
+`segment` returns three things: each region's bases, its amino acids, and the strand the domain was
+read on, `"forward"` for the read as given or `"reverse"` for its reverse complement. The bases are
+on that strand. Only the bases have a `prefix` and `postfix`, since the bases around the domain
+aren't translated. `segment_domains` returns the same three for every domain, all on one strand:
+
+```python
+from immunum import NucleotideAnnotator
+
+# IGHV3-23, IGHD3-16 and IGHJ4; IGKV1-12 and IGKJ2: codon 1 through FR4
+heavy = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+kappa = "GACATCCAGATGACCCAGTCTCCATCTTCCGTGTCTGCATCTGTAGGAGACAGAGTCACCATCACTTGTCGGGCGAGTCAGGGTATTAGCAGCTGGTTAGCCTGGTATCAGCAGAAACCAGGGAAAGCCCCTAAGCTCCTGATCTATGCTGCATCCAGTTTGCAAAGTGGGGTCCCATCAAGGTTCAGCGGCAGTGGATCTGGGACAGATTTCACTCTCACCATCAGCAGCCTGCAGCCTGAAGATTTTGCAACTTACTATTGTCAACAGGCTAACAGTTTCCCTCACACTTTTGGCCAGGGGACCAAGCTGGAGATCAAA"
+linker = "GGTGGAGGCGGTTCA" * 3  # (G4S)3
+
+annotator = NucleotideAnnotator(chains=["ig"], scheme="imgt")
+bases, amino_acids, strand = annotator.segment(heavy)
+assert strand == "forward"
+assert amino_acids.cdr3 == "AKGHDYVWGSYAYTRTIDY"
+assert bases.cdr3 == "GCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTAC"
+
+# The scFv read from the other strand: both domains are read on its reverse complement, so their
+# bases join back into the scFv as built
+scfv = heavy + linker + kappa
+read = scfv[::-1].translate(str.maketrans("ACGT", "TGCA"))
+domains = annotator.segment_domains(read)
+assert [strand for _, _, strand in domains] == ["reverse", "reverse"]
+assert [amino_acids.cdr3 for _, amino_acids, _ in domains] == ["AKGHDYVWGSYAYTRTIDY", "QQANSFPHT"]
+assert "".join("".join(bases.as_dict().values()) for bases, _, _ in domains) == scfv
+```
+
+`repair_frameshifts=False` keeps every codon at three bases, and `reverse_complement=False` aligns
+only the read as given. A read must be 90 to 30,000 bases of A, C, G, T, U and N. Lowercase
+bases are accepted too, but a read holding any is copied to uppercase first, so uppercase reads
+are a little faster.
+A read that can't be numbered gives a result with `error` and `error_kind` set, as with
+`Annotator`; from `segment` and `segment_domains`, both results have them and the strand is
+`None`. Like an `Annotator`, a `NucleotideAnnotator` can be shared between threads and pickled
+with its settings, so it works with thread and process pools (see
+[Batches, threads and processes](#batches-threads-and-processes)).
+
 ## Region boundaries
 
 `regions_for` gives a scheme's FR/CDR boundaries for a chain, both ends inclusive, without numbering

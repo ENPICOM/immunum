@@ -2,11 +2,12 @@ from immunum._internal import (  # noqa: F401
     Error,
     __version__,
     _Annotator,
+    _NucleotideAnnotator,
     _regions_for,
     _scheme_supports_chain,
 )
 from dataclasses import dataclass, fields
-from typing import Optional
+from typing import Any, Optional
 
 
 @dataclass(frozen=True)
@@ -335,6 +336,283 @@ class Annotator:
         """
         return [
             SegmentationResult(**d) for d in self._annotator.segment_domains(sequence)
+        ]
+
+
+@dataclass(frozen=True)
+class Frameshift:
+    """A frameshift `NucleotideAnnotator` found in a read and repaired: the codon at
+    ``position`` has 1, 2, 4 or 5 bases instead of 3, and the reading frame continues after
+    it."""
+
+    position: str
+    """Position of the frameshift's codon, a key of ``numbering`` and ``codon_spans``."""
+    kind: str
+    """``"insertion"`` when the read gained bases there, so the codon is longer than 3, or
+    ``"deletion"`` when it lost them, so the codon is shorter."""
+    length: int
+    """How many bases the read gained or lost: 1 or 2."""
+    imputed: bool
+    """``True`` when the codon's amino acid is a best guess; ``False`` when it is unknown and
+    reads ``"X"``."""
+
+
+@dataclass(frozen=True)
+class NucleotideNumberingResult:
+    """The numbering of a domain in a nucleotide read, from `NucleotideAnnotator`. Read a
+    field as an attribute, such as `result.strand` or `result.frameshifts`:
+
+    ```python
+    from immunum import (
+        Frameshift,
+        NucleotideAnnotator,
+    )
+
+    # IGHV3-23, IGHD3-16 and IGHJ4: codon 1 through FR4
+    read = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+
+    annotator = NucleotideAnnotator(
+        chains=["ig"], scheme="imgt"
+    )
+    result = annotator.number(read)
+    assert result.chain == "H"
+    assert result.strand == "forward"
+    assert result.numbering["1"] == "E"
+    assert result.codon_spans["1"] == (
+        0,
+        3,
+    )
+    assert result.is_productive
+
+    # One base lost in FR3 shifts the frame: the codon at position 81 is repaired
+    damaged = read[:217] + read[218:]
+    result = annotator.number(damaged)
+    assert result.frameshifts == [
+        Frameshift(
+            position="81",
+            kind="deletion",
+            length=1,
+            imputed=False,
+        )
+    ]
+    assert result.numbering["81"] == "X"
+    assert result.codon_spans["81"] == (
+        216,
+        218,
+    )
+    assert not result.is_productive
+    ```
+    """
+
+    chain: Optional[str]
+    """Detected chain: ``"H"``, ``"K"``, ``"L"``, ``"A"``, ``"B"``, ``"G"`` or ``"D"``.
+    ``None`` on failure."""
+    scheme: Optional[str]
+    """Scheme the positions are in: ``"IMGT"``, ``"Kabat"``, ``"Chothia"``, ``"Martin"``
+    or ``"Aho"``. ``None`` on failure."""
+    confidence: Optional[float]
+    """Alignment confidence, between 0 and 1. ``None`` on failure."""
+    numbering: Optional[dict[str, str]]
+    """Position to amino acid, in sequence order: each position's codon translated,
+    frameshifts repaired. Positions are strings because insertions carry a letter, such as
+    ``"111A"``. ``None`` on failure."""
+    query_start: Optional[int]
+    """0-based index of the domain's first base, on ``strand``. ``None`` on failure."""
+    query_end: Optional[int]
+    """0-based index of the domain's last base, on ``strand``, inclusive. ``None`` on
+    failure."""
+    strand: Optional[str]
+    """``"forward"`` when the domain was read on the sequence as given, ``"reverse"`` when
+    on its reverse complement. ``query_start``, ``query_end`` and ``codon_spans`` index
+    into that strand. ``None`` on failure."""
+    codon_spans: Optional[dict[str, tuple[int, int]]]
+    """Position to its codon's bases as ``(start, end)``, end exclusive, on ``strand``, so
+    a forward read's codon is ``read[start:end]``. A codon has 3 bases, or 1, 2, 4 or 5
+    where a frameshift was repaired. ``None`` on failure."""
+    frameshifts: Optional[list[Frameshift]]
+    """The repaired frameshifts, in read order; empty when there are none. ``None`` on
+    failure."""
+    translated: Optional[str]
+    """The domain's amino acids, one per position, in order, frameshifts repaired: ``*``
+    for a stop codon, ``X`` for a codon that can't be translated. ``None`` on failure."""
+    is_productive: Optional[bool]
+    """``False`` when the domain has a frameshift or a stop codon. ``None`` on failure."""
+    error: Optional[str]
+    """Why the sequence couldn't be numbered, or ``None`` on success."""
+    error_kind: Optional[str]
+    """What went wrong, as a stable code, or ``None`` on success: ``"invalid_sequence"``
+    (shorter than 90 or longer than 30,000 bases, or holding a character other than A, C,
+    G, T, U or N, in either case), ``"low_confidence"`` (no alignment reached
+    ``min_confidence``) or, from ``number_domains`` only, ``"domain_too_short"`` (the
+    best alignment is confident but too short to be a domain)."""
+
+
+def _nucleotide_numbering_result(result: dict[str, Any]) -> NucleotideNumberingResult:
+    """The `NucleotideNumberingResult` for a dict `_NucleotideAnnotator.number` returns"""
+    if result["frameshifts"] is not None:
+        result["frameshifts"] = [Frameshift(**f) for f in result["frameshifts"]]
+    return NucleotideNumberingResult(**result)
+
+
+def _nucleotide_segments(
+    segments: tuple[dict[str, Any], dict[str, Any], Optional[str]],
+) -> tuple[SegmentationResult, SegmentationResult, Optional[str]]:
+    """The bases, amino acids and strand for a triple `_NucleotideAnnotator.segment`
+    returns"""
+    bases, amino_acids, strand = segments
+    return SegmentationResult(**bases), SegmentationResult(**amino_acids), strand
+
+
+class NucleotideAnnotator:
+    """Annotates antibody and T-cell receptor nucleotide sequences (experimental). A read is
+    aligned codon by codon, on both strands, and frameshifts are repaired as it aligns, so
+    the positions are those its protein would get.
+
+    Args:
+        chains: Chain types to consider during auto-detection, as for `Annotator`.
+        scheme: Numbering scheme to use for output positions, as for `Annotator`.
+        min_confidence: Minimum alignment confidence threshold in the range ``[0, 1]``,
+            as for `Annotator`. Defaults to ``0.5``.
+        repair_frameshifts: Whether a codon may have 1, 2, 4 or 5 bases, which repairs a
+            frameshift and reports it in ``frameshifts``. Without it, every codon has 3
+            bases. Defaults to ``True``.
+        reverse_complement: Whether a read is aligned on its reverse complement as well
+            as on the read as given, keeping the strand that aligns best. Without it, only
+            the read as given is aligned. Defaults to ``True``.
+
+    Raises:
+        immunum.Error: A ``ValueError`` raised when the arguments are wrong, as for
+            `Annotator`.
+    """
+
+    def __init__(
+        self,
+        chains: list[str],
+        scheme: str,
+        min_confidence: float | None = None,
+        repair_frameshifts: bool = True,
+        reverse_complement: bool = True,
+    ):
+        self._annotator = _NucleotideAnnotator(
+            chains=chains,
+            scheme=scheme,
+            min_confidence=min_confidence,
+            repair_frameshifts=repair_frameshifts,
+            reverse_complement=reverse_complement,
+        )
+
+    def number(self, sequence: str) -> NucleotideNumberingResult:
+        """Assign scheme-specific position numbers to every codon of a nucleotide read.
+
+        Args:
+            sequence: Nucleotide sequence: A, C, G, T, U and N. Lowercase works
+                too, but a read holding any is copied to uppercase first, so
+                uppercase is faster.
+
+        Returns:
+            A `NucleotideNumberingResult` with the detected chain, scheme, confidence
+            score, the strand the domain was read on, a ``{position: amino acid}``
+            numbering dict, each position's codon and the frameshifts repaired. On
+            failure, ``error`` and ``error_kind`` are set and all other fields are
+            ``None``.
+        """
+        return _nucleotide_numbering_result(self._annotator.number(sequence))
+
+    def number_domains(self, sequence: str) -> list[NucleotideNumberingResult]:
+        """Number every variable domain in a nucleotide read, such as both domains of an
+        scFv. The domains after the first are searched for on the first domain's strand.
+
+        Args:
+            sequence: Nucleotide sequence: A, C, G, T, U and N. Lowercase works
+                too, but a read holding any is copied to uppercase first, so
+                uppercase is faster.
+
+        Returns:
+            One `NucleotideNumberingResult` per domain, ordered by position on their
+            strand, each what `number` returns for that domain; never empty. A read
+            without a domain or an invalid one gives a single result with ``error`` and
+            ``error_kind`` set, as `Annotator.number_domains` describes.
+        """
+        return [
+            _nucleotide_numbering_result(d)
+            for d in self._annotator.number_domains(sequence)
+        ]
+
+    def segment(
+        self, sequence: str
+    ) -> tuple[SegmentationResult, SegmentationResult, Optional[str]]:
+        """Split a nucleotide read into FR/CDR regions, twice: the regions' bases, and their
+        amino acids. The strand the domain was read on comes with them.
+
+        ```python
+        from immunum import NucleotideAnnotator
+
+        # IGHV3-23, IGHD3-16 and IGHJ4: codon 1 through FR4
+        read = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+
+        annotator = NucleotideAnnotator(
+            chains=["ig"], scheme="imgt"
+        )
+        bases, amino_acids, strand = (
+            annotator.segment(read)
+        )
+        assert strand == "forward"
+        assert (
+            amino_acids.cdr3
+            == "AKGHDYVWGSYAYTRTIDY"
+        )
+        assert (
+            bases.cdr3
+            == "GCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTAC"
+        )
+        assert (
+            "".join(bases.as_dict().values())
+            == read
+        )
+        ```
+
+        Args:
+            sequence: Nucleotide sequence: A, C, G, T, U and N. Lowercase works
+                too, but a read holding any is copied to uppercase first, so
+                uppercase is faster.
+
+        Returns:
+            ``(bases, amino_acids, strand)``: two `SegmentationResult`, each region's
+            bases on ``strand`` and its amino acids, frameshifts repaired, and the strand
+            the domain was read on, ``"forward"`` for the read as given or ``"reverse"``
+            for its reverse complement, as `NucleotideNumberingResult.strand`. The bases
+            before and after the domain aren't translated, so only ``bases`` has them, as
+            ``prefix`` and ``postfix``; the regions of ``bases`` in order rebuild the read
+            on ``strand``. On failure, both results have ``error`` and ``error_kind`` set
+            and all region fields ``None``, and ``strand`` is ``None``.
+        """
+        return _nucleotide_segments(self._annotator.segment(sequence))
+
+    def segment_domains(
+        self, sequence: str
+    ) -> list[tuple[SegmentationResult, SegmentationResult, Optional[str]]]:
+        """Split every variable domain in a nucleotide read into FR/CDR regions, as
+        `segment` does for one.
+
+        Every base lands in exactly one domain's regions: a domain's ``prefix`` holds the
+        bases since the previous domain (or the start of the read), and only the last
+        domain has the bases after it as its ``postfix``. Every domain is read on the same
+        strand, the best domain's, and all domains' bases in order rebuild the read on it.
+
+        Args:
+            sequence: Nucleotide sequence: A, C, G, T, U and N. Lowercase works
+                too, but a read holding any is copied to uppercase first, so
+                uppercase is faster.
+
+        Returns:
+            One ``(bases, amino_acids, strand)`` per domain, as `segment` returns it,
+            ordered by position; never empty. A read without a domain or an invalid one
+            gives a single result with ``error`` and ``error_kind`` set in both
+            `SegmentationResult` and ``strand`` ``None``, as `number_domains` describes.
+        """
+        return [
+            _nucleotide_segments(segments)
+            for segments in self._annotator.segment_domains(sequence)
         ]
 
 

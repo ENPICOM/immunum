@@ -534,3 +534,155 @@ class TestErrorCases:
     def test_a_domain_error_numbers_fine_on_its_own(self, case, method):
         annotator = immunum.Annotator(case["chains"], case["scheme"])
         assert getattr(annotator, method)(case["sequence"]).error is None
+
+
+# The nucleotide binding: these tests check that every field reaches Python as documented, not
+# how reads are aligned, which src/nucleotide/tests covers.
+#
+# A synthetic naive heavy chain, codon 1 through FR4, from src/nucleotide/tests/synthetic.rs:
+# IGHV3-23*01, IGHD3-16*01, IGHJ4*01.
+HEAVY_DNA = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+HEAVY_PROTEIN = "EVQLLESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRDNSKNTLYLQMNSLRAEDTAVYYCAKGHDYVWGSYAYTRTIDYWGQGTLVTVSS"
+# HEAVY_DNA with one base lost at 217, in the codon of IMGT position 81 (FR3), which shifts the
+# reading frame
+HEAVY_DNA_LOST_BASE = HEAVY_DNA[:217] + HEAVY_DNA[218:]
+
+
+def reverse_complement(dna):
+    return dna[::-1].translate(str.maketrans("ACGT", "TGCA"))
+
+
+@pytest.fixture(scope="module")
+def nucleotide_annotator():
+    return immunum.NucleotideAnnotator(AB_CHAINS, "IMGT")
+
+
+class TestNucleotideAnnotator:
+    @pytest.mark.parametrize("case", ERROR_CASES["setup"])
+    def test_setup_raises_as_annotator_does(self, case):
+        with pytest.raises(immunum.Error) as raised:
+            immunum.NucleotideAnnotator(
+                case["chains"], case["scheme"], case["min_confidence"]
+            )
+        assert raised.value.kind == case["kind"]
+        assert str(raised.value) == case["message"]
+
+    def test_number_fills_every_field(self, nucleotide_annotator):
+        got = nucleotide_annotator.number(HEAVY_DNA)
+        assert (got.chain, got.scheme, got.strand) == ("H", "IMGT", "forward")
+        assert isinstance(got.confidence, float)
+        assert got.numbering["1"] == "E"
+        assert "".join(got.numbering.values()) == got.translated
+        assert (got.query_start, got.query_end) == (0, len(HEAVY_DNA) - 1)
+        assert got.frameshifts == []
+        assert got.is_productive is True
+        assert (got.error, got.error_kind) == (None, None)
+
+    def test_codon_spans_hold_each_positions_codon(self, nucleotide_annotator):
+        got = nucleotide_annotator.number(HEAVY_DNA)
+        assert list(got.codon_spans) == list(got.numbering)
+        assert [HEAVY_DNA[start:end] for start, end in got.codon_spans.values()] == [
+            HEAVY_DNA[i : i + 3] for i in range(0, len(HEAVY_DNA), 3)
+        ]
+
+    def test_a_frameshift_is_reported_at_its_position(self, nucleotide_annotator):
+        got = nucleotide_annotator.number(HEAVY_DNA_LOST_BASE)
+        assert got.frameshifts == [
+            immunum.Frameshift(position="81", kind="deletion", length=1, imputed=False)
+        ]
+        start, end = got.codon_spans["81"]
+        assert end - start == 2
+        assert got.numbering["81"] == "X"
+        assert got.is_productive is False
+
+    def test_repair_frameshifts_is_passed_on(self):
+        annotator = immunum.NucleotideAnnotator(
+            AB_CHAINS, "IMGT", min_confidence=0.0, repair_frameshifts=False
+        )
+        got = annotator.number(HEAVY_DNA_LOST_BASE)
+        assert got.frameshifts == []
+        assert {end - start for start, end in got.codon_spans.values()} == {3}
+
+    def test_a_reverse_read_reports_the_reverse_strand(self, nucleotide_annotator):
+        got = nucleotide_annotator.number(reverse_complement(HEAVY_DNA))
+        assert got.strand == "reverse"
+
+    def test_reverse_complement_is_passed_on(self):
+        annotator = immunum.NucleotideAnnotator(
+            AB_CHAINS, "IMGT", reverse_complement=False
+        )
+        got = annotator.number(reverse_complement(HEAVY_DNA))
+        assert got.error_kind == "low_confidence"
+
+    @pytest.mark.parametrize(
+        "read,strand",
+        [(HEAVY_DNA, "forward"), (reverse_complement(HEAVY_DNA), "reverse")],
+        ids=["forward", "reverse"],
+    )
+    def test_segment_returns_bases_amino_acids_and_strand(
+        self, nucleotide_annotator, read, strand
+    ):
+        bases, amino_acids, got_strand = nucleotide_annotator.segment(read)
+        assert isinstance(bases, immunum.SegmentationResult)
+        assert isinstance(amino_acids, immunum.SegmentationResult)
+        assert got_strand == strand
+        regions = list(amino_acids.as_dict().values())[1:-1]
+        assert "".join(regions) == nucleotide_annotator.number(read).translated
+        assert len(bases.cdr3) == 3 * len(amino_acids.cdr3)
+
+    @pytest.mark.parametrize("method", ["number", "segment"])
+    def test_a_single_domain_is_what_the_single_method_returns(
+        self, nucleotide_annotator, method
+    ):
+        single = getattr(nucleotide_annotator, method)
+        domains = getattr(nucleotide_annotator, f"{method}_domains")
+        assert domains(HEAVY_DNA) == [single(HEAVY_DNA)]
+
+    @pytest.mark.parametrize(
+        "sequence,kind,message",
+        [
+            ("ACGT", "invalid_sequence", "sequence length 4 is below minimum 90"),
+            (
+                HEAVY_PROTEIN,
+                "invalid_sequence",
+                "invalid character 'E' at position 0",
+            ),
+        ],
+        ids=["too_short", "protein"],
+    )
+    def test_sequence_error_is_returned(
+        self, nucleotide_annotator, sequence, kind, message
+    ):
+        def assert_failed(result):
+            assert (result.error, result.error_kind) == (message, kind)
+            others = [
+                v for k, v in vars(result).items() if k not in ("error", "error_kind")
+            ]
+            assert others == [None] * len(others)
+
+        assert_failed(nucleotide_annotator.number(sequence))
+        [numbered] = nucleotide_annotator.number_domains(sequence)
+        assert_failed(numbered)
+        [segmented] = nucleotide_annotator.segment_domains(sequence)
+        for bases, amino_acids, strand in (
+            nucleotide_annotator.segment(sequence),
+            segmented,
+        ):
+            assert_failed(bases)
+            assert_failed(amino_acids)
+            assert strand is None
+
+    def test_pickle_keeps_every_argument(self):
+        annotator = immunum.NucleotideAnnotator(
+            ["H"], "kabat", 0.3, repair_frameshifts=False, reverse_complement=False
+        )
+        clone = pickle.loads(pickle.dumps(annotator))
+        assert clone._annotator.__reduce__() == annotator._annotator.__reduce__()
+        for read in (HEAVY_DNA, HEAVY_DNA_LOST_BASE, reverse_complement(HEAVY_DNA)):
+            assert clone.number(read) == annotator.number(read)
+
+    def test_shared_across_threads(self, nucleotide_annotator):
+        reads = [HEAVY_DNA, reverse_complement(HEAVY_DNA), HEAVY_DNA_LOST_BASE] * 4
+        expected = [nucleotide_annotator.number(read) for read in reads]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            assert list(pool.map(nucleotide_annotator.number, reads)) == expected

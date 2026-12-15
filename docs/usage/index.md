@@ -15,7 +15,7 @@ a result with `error` set rather than stopping the batch; see [Errors](errors.md
 | Guide | For |
 |---|---|
 | [Command line](cli.md) | FASTA or plain-text files, shell pipelines; TSV and JSON output |
-| [Python](python.md) | `immunum.Annotator`, one sequence at a time |
+| [Python](python.md) | `immunum.Annotator`, one sequence at a time; `immunum.NucleotideAnnotator` for nucleotide reads (experimental) |
 | [Polars](polars.md) | `immunum.polars`, large datasets inside Polars queries |
 | [JavaScript](javascript.md) | The npm package for Node.js |
 | [Rust](rust.md) | The `immunum` crate |
