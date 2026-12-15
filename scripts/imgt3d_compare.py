@@ -158,9 +158,11 @@ def report(min_tools: int) -> None:
         path = PREDICTIONS / f"{tool}.tsv"
         if path.exists():
             with path.open() as f:
+                # Predictions of domains no longer in the reference set are ignored
                 preds[tool] = {
                     (p["id"], p["input"]): p["numbering"].split(" ")
                     for p in csv.DictReader(f, delimiter="\t")
+                    if p["id"] in rows
                 }
     tools = list(preds)
     print(f"tools: {', '.join(tools)}\n")

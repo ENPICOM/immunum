@@ -36,6 +36,8 @@ favour stays in the reference as it is: the tools are wrong there.
 | Heavy FR3 two residues short (mostly rabbit), IMGT gaps 84-85 | 17 | IMGT is right: IMGT/GENE-DB gaps rabbit IGHV germlines the same way. The tools all gap elsewhere (81-83, or 80 and 84) |
 | Heavy FR3 one residue short (mostly rabbit), IMGT gaps 84 or 85 | 13 | IMGT is right to gap at 85, as its germlines do; the 84 cases are corrected (`fr3_single_gap_at_85`). The tools gap at 80 or 81 |
 | Long shifts that move Cys 23, Trp 41 or Cys 104 off its position, with the residue close by (for example 6NM6, 5UEA, 6CK9) | 271 before removing duplicates | IMGT error that can't be corrected (the shift's start is unknown), dropped (`misplaced_anchor`). Domains with no such residue nearby are mutants and kept |
+| CDR gaps in places IMGT's gap order doesn't allow, or labels past 128 (for example 3K74, 1GHF) | 50 before removing duplicates | IMGT error, dropped (`breaks_cdr_rules`). Checked only for CDRs at or below base length with both flanking residues present |
+| Structure ends inside CDR3, so IMGT numbers the observed residues one after another (for example 5VJ6, 5KAN) | 80 before removing duplicates | Positions can't be known without the CDR3 length, dropped |
 
 Kaas Q., Ruiz M., Lefranc M.-P. IMGT/3Dstructure-DB and IMGT/StructuralQuery. Nucleic Acids Res. 32, D208-D210
 (2004). Ehrenmann F., Kaas Q., Lefranc M.-P. Nucleic Acids Res. 38, D301-D307 (2010).

@@ -99,6 +99,49 @@ def misplaced_anchor(residues: str, labels: list[str]) -> bool:
     return False
 
 
+# IMGT's gap order for CDRs shorter than their base length (IMGT Scientific chart, IMGT unique
+# numbering for V-DOMAIN): each list removes positions from the top of the loop first. The chart
+# stops at CDR1 length 5 and CDR3 length 5; the rest continues its alternation.
+CDR_GAP_ORDER = {
+    "CDR1": (range(27, 39), [33, 32, 34, 31, 35, 30, 36, 29, 37, 28, 38, 27]),
+    "CDR2": (range(56, 66), [61, 60, 62, 59, 63, 58, 64, 57, 65, 56]),
+    "CDR3": (
+        range(105, 118),
+        [111, 112, 110, 113, 109, 114, 108, 115, 107, 116, 106, 117, 105],
+    ),
+}
+
+
+def breaks_cdr_rules(labels: list[str]) -> bool:
+    """True when a CDR's occupied positions differ from IMGT's rule for its length.
+
+    Only CDRs at or below their base length are checked: IMGT's chart gives no order for CDR1 and
+    CDR2 insertions. Labels past 128 mean FR4 runs on, which IMGT's numbering doesn't allow.
+    """
+    if any(int(label.rstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ")) > 128 for label in labels):
+        return True
+    present = set(labels)
+    for positions, gap_order in CDR_GAP_ORDER.values():
+        if (
+            str(positions.start - 1) not in present
+            or str(positions.stop) not in present
+        ):
+            continue  # the structure ends inside or next to this CDR
+        base = {str(p) for p in positions}
+        occupied = base & present
+        insertions = [
+            label for label in labels if label[-1].isalpha() and label[:-1] in base
+        ]
+        if insertions:
+            continue
+        missing = len(base) - len(occupied)
+        if 0 < missing < len(base) and base - occupied != {
+            str(p) for p in gap_order[:missing]
+        }:
+            return True
+    return False
+
+
 # Rule-based corrections of IMGT labels that break IMGT's own numbering rules, applied in order.
 # Each kept domain records the corrections applied to it, and the manifest counts them.
 CORRECTIONS = [cdr1_35_insertion, fr3_single_gap_at_85]
@@ -284,6 +327,16 @@ def build(
                 applied.append(correct.__name__)
         if misplaced_anchor(d.residues, labels):
             dropped["IMGT misplaces a conserved residue (23, 41 or 104)"] += 1
+            continue
+        if breaks_cdr_rules(labels):
+            dropped["IMGT breaks its CDR gap rule or numbers past 128"] += 1
+            continue
+        if "118" not in labels and any(
+            label[:3].isdigit() and 105 <= int(label[:3]) <= 117 for label in labels
+        ):
+            # CDR3 positions depend on its length, which IMGT can't see when the structure ends
+            # inside it; IMGT then numbers the observed residues one after another
+            dropped["structure ends inside CDR3"] += 1
             continue
         candidates[(chain, d.residues)].append(
             {

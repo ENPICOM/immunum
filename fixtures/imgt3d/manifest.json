@@ -16,14 +16,16 @@
   },
   "v_domains_read": 19282,
   "dropped": {
+    "IMGT breaks its CDR gap rule or numbers past 128": 50,
     "IMGT misplaces a conserved residue (23, 41 or 104)": 271,
-    "IMGT numbers the same sequence differently": 49,
+    "IMGT numbers the same sequence differently": 44,
     "chain not in SEQRES": 334,
-    "duplicate sequence": 10635,
+    "duplicate sequence": 10577,
     "fragment (domain rows interleaved with another type)": 504,
     "not contiguous in SEQRES (unobserved or modified residues)": 922,
     "occurs twice in SEQRES": 2,
-    "residue without IMGT number": 127
+    "residue without IMGT number": 127,
+    "structure ends inside CDR3": 80
   },
   "kept": {
     "A_dev": 131,
@@ -33,13 +35,13 @@
     "D_dev": 6,
     "D_test": 6,
     "G_dev": 2,
-    "G_test": 4,
-    "H_dev": 1560,
-    "H_test": 1536,
-    "K_dev": 1072,
-    "K_test": 1037,
-    "L_dev": 359,
-    "L_test": 331
+    "G_test": 3,
+    "H_dev": 1545,
+    "H_test": 1515,
+    "K_dev": 1068,
+    "K_test": 1031,
+    "L_dev": 347,
+    "L_test": 323
   },
   "corrected": {
     "cdr1_35_insertion": 28,
