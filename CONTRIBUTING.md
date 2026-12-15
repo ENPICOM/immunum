@@ -106,6 +106,7 @@ src/
 │   ├── annotator.rs # Annotation on both strands, translation and frameshift reports
 │   ├── domain.rs    # A domain found in a read, numbered under any scheme
 │   ├── numbering_result.rs # A numbered domain and its FR/CDR split, bases and amino acids
+│   ├── dna_sequence.rs # A read checked to be nucleotides, and its reverse complement
 │   ├── alignment.rs # Codon-aware alignment that repairs frameshifts
 │   ├── scoring.rs   # Protein matrices plus the cost of a frameshift repair at each position
 │   └── tests/       # Tests on synthetic and real reads
