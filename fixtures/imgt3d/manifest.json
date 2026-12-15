@@ -16,9 +16,9 @@
   },
   "v_domains_read": 19282,
   "dropped": {
-    "IMGT numbers the same sequence differently": 193,
+    "IMGT numbers the same sequence differently": 182,
     "chain not in SEQRES": 334,
-    "duplicate sequence": 10693,
+    "duplicate sequence": 10703,
     "fragment (domain rows interleaved with another type)": 504,
     "not contiguous in SEQRES (unobserved or modified residues)": 922,
     "occurs twice in SEQRES": 2,
@@ -34,10 +34,13 @@
     "G_dev": 3,
     "G_test": 4,
     "H_dev": 1576,
-    "H_test": 1561,
+    "H_test": 1562,
     "K_dev": 1077,
     "K_test": 1042,
     "L_dev": 369,
     "L_test": 335
+  },
+  "corrected": {
+    "cdr1_35_insertion": 28
   }
 }

@@ -56,6 +56,23 @@ TEST_FRACTION = 0.5
 MIN_DOMAIN_LENGTH = 70
 
 
+def cdr1_35_insertion(labels: list[str]) -> list[str] | None:
+    """IMGT labels the fifth residue of some 8-residue heavy CDR1s 35.1 (35A) and leaves 35 empty.
+
+    IMGT's own rules put an 8-residue CDR1 at 27-30 and 35-38, gaps at the top of the loop
+    (IMGT Scientific chart, CDR1-IMGT gaps), and an insertion needs its base position occupied.
+    Seen in 27 heavy chains, 23 of them rat; every tool numbers the residue 35.
+    """
+    if "35A" in labels and "35" not in labels:
+        return ["35" if label == "35A" else label for label in labels]
+    return None
+
+
+# Rule-based corrections of IMGT labels that break IMGT's own numbering rules, applied in order.
+# Each kept domain records the corrections applied to it, and the manifest counts them.
+CORRECTIONS = [cdr1_35_insertion]
+
+
 class Domain(NamedTuple):
     pdb: str
     chain_id: str
@@ -229,6 +246,11 @@ def build(
         if full.find(d.residues, start + 1) >= 0:
             dropped["occurs twice in SEQRES"] += 1
             continue
+        labels, applied = d.labels, []
+        for correct in CORRECTIONS:
+            if (corrected := correct(labels)) is not None:
+                labels = corrected
+                applied.append(correct.__name__)
         candidates[(chain, d.residues)].append(
             {
                 "pdb": d.pdb,
@@ -238,7 +260,8 @@ def build(
                 "domain_start": start,
                 "domain_seq": d.residues,
                 "full_seq": full,
-                "numbering": " ".join(d.labels),
+                "numbering": " ".join(labels),
+                "corrections": ",".join(applied),
             }
         )
     rows = []
@@ -262,6 +285,7 @@ COLUMNS = [
     "chain",
     "species",
     "split",
+    "corrections",
     "domain_start",
     "domain_seq",
     "full_seq",
@@ -310,6 +334,13 @@ def main() -> None:
         "v_domains_read": len(domains),
         "dropped": dict(sorted(dropped.items())),
         "kept": {f"{c}_{s}": n for (c, s), n in sorted(kept.items())},
+        "corrected": dict(
+            sorted(
+                Counter(
+                    c for r in rows for c in r["corrections"].split(",") if c
+                ).items()
+            )
+        ),
     }
     (args.output_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n"
