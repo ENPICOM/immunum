@@ -25,5 +25,16 @@ own numbering rules in a way with only one fix, the generator corrects them; eac
 function in `CORRECTIONS` in the generator, with its reason, and `manifest.json` counts how often
 each one applied.
 
+## Reviewed disagreements
+
+Patterns where every tool disagrees with IMGT, and what was decided. A pattern decided in IMGT's
+favour stays in the reference as it is: the tools are wrong there.
+
+| Pattern | Domains | Decision |
+|---|---|---|
+| Heavy CDR1 of 8 residues with its fifth residue at 35.1 and 35 empty | 28 | IMGT error, corrected (`cdr1_35_insertion`) |
+| Heavy FR3 two residues short (mostly rabbit), IMGT gaps 84-85 | 17 | IMGT is right: IMGT/GENE-DB gaps rabbit IGHV germlines the same way. The tools all gap elsewhere (81-83, or 80 and 84) |
+| Heavy FR3 one residue short (mostly rabbit), IMGT gaps 84 or 85 | 13 | IMGT is right to gap at 85, as its germlines do; the 84 cases are corrected (`fr3_single_gap_at_85`). The tools gap at 80 or 81 |
+
 Kaas Q., Ruiz M., Lefranc M.-P. IMGT/3Dstructure-DB and IMGT/StructuralQuery. Nucleic Acids Res. 32, D208-D210
 (2004). Ehrenmann F., Kaas Q., Lefranc M.-P. Nucleic Acids Res. 38, D301-D307 (2010).

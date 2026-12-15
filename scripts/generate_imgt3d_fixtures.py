@@ -68,9 +68,22 @@ def cdr1_35_insertion(labels: list[str]) -> list[str] | None:
     return None
 
 
+def fr3_single_gap_at_85(labels: list[str]) -> list[str] | None:
+    """Put the gap of a heavy FR3 one residue short at 85, not 84, as IMGT's germlines do.
+
+    IMGT/GENE-DB gaps rabbit IGHV germlines with a short FR3 at 84-85 when two residues are
+    missing and at 85 when one is. IMGT/3Dstructure-DB follows that for two missing, but for one
+    missing it leaves 84 empty in 7 heavy chains and 85 empty in 6, so the 84 ones are moved.
+    """
+    present = set(labels)
+    if all(str(p) in present for p in (80, 81, 82, 83, 85, 86)) and "84" not in present:
+        return ["84" if label == "85" else label for label in labels]
+    return None
+
+
 # Rule-based corrections of IMGT labels that break IMGT's own numbering rules, applied in order.
 # Each kept domain records the corrections applied to it, and the manifest counts them.
-CORRECTIONS = [cdr1_35_insertion]
+CORRECTIONS = [cdr1_35_insertion, fr3_single_gap_at_85]
 
 
 class Domain(NamedTuple):
