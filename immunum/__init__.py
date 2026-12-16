@@ -91,7 +91,9 @@ class SegmentationResult:
     (shorter than 30 or longer than 10,000 residues, or holding a character that isn't a
     letter), ``"low_confidence"`` (no alignment reached ``min_confidence``) or, from
     ``segment_domains`` only, ``"domain_too_short"`` (the best alignment is confident but
-    too short to be a domain)."""
+    too short to be a domain). From ``NucleotideAnnotator.segment`` and
+    ``segment_domains``, a read is ``"invalid_sequence"`` outside 90 to 30,000 bases, and
+    both give ``"domain_too_short"`` for a domain of fewer than 30 residues."""
 
     def as_dict(self) -> dict[str, Optional[str]]:
         """Map each region name to its residues, in sequence order.
@@ -443,8 +445,8 @@ class NucleotideNumberingResult:
     """What went wrong, as a stable code, or ``None`` on success: ``"invalid_sequence"``
     (shorter than 90 or longer than 30,000 bases, or holding a character other than A, C,
     G, T, U or N, in either case), ``"low_confidence"`` (no alignment reached
-    ``min_confidence``) or, from ``number_domains`` only, ``"domain_too_short"`` (the
-    best alignment is confident but too short to be a domain)."""
+    ``min_confidence``) or ``"domain_too_short"`` (the best alignment is confident but
+    has fewer than 30 residues)."""
 
 
 def _nucleotide_numbering_result(result: dict[str, Any]) -> NucleotideNumberingResult:
@@ -502,7 +504,7 @@ class NucleotideAnnotator:
         )
 
     def number(self, sequence: str) -> NucleotideNumberingResult:
-        """Assign scheme-specific position numbers to every codon of a nucleotide read.
+        """Assign scheme-specific position numbers to the codons of a read's domain.
 
         Args:
             sequence: Nucleotide sequence: A, C, G, T, U and N. Lowercase works

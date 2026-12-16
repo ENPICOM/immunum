@@ -13,7 +13,7 @@ use crate::types::Chain;
 // amino acid penalty is below about -35.
 const NT_BASE_GAP_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
-const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
+const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. - 0.01;
 
 // A 1-nt indel outside a hotspot costs at least this (a full FR gap). A cheaper cap lets CDR centres,
 // whose gaps are nearly free, pull frameshift repairs away from the homopolymer run.
@@ -93,11 +93,11 @@ impl PositionScores {
             0.
         };
 
-        let nt_deletion_penalty = ((protein.gap_penalty * NT_BASE_GAP_PENALTY_MULTIPLIER)
+        let nt_insertion_penalty = ((protein.gap_penalty * NT_BASE_GAP_PENALTY_MULTIPLIER)
             .min(NT_INDEL_PENALTY_CAP)
             + homopoly_discount)
             .min(NT_INDEL_PENALTY_CAP_AFTER_DISCOUNT);
-        let nt_insertion_penalty = ((protein.insertion_penalty
+        let nt_deletion_penalty = ((protein.insertion_penalty
             * NT_BASE_INSERTION_PENALTY_MULTIPLIER)
             .min(NT_INDEL_PENALTY_CAP)
             + homopoly_discount)
@@ -144,7 +144,8 @@ struct ConsensusRow {
     position: u8,
     /// IMGT region (FR1, CDR1, ..., FR4)
     region: &'static str,
-    /// Fraction of germlines whose codon here touches a homopolymer run
+    /// Fraction of V-J germline combinations whose codon here touches a run of 4 or more
+    /// identical bases; 0 when below 0.1
     homopolymer_run_freq: f32,
 }
 

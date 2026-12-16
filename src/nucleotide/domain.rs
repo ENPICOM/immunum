@@ -26,17 +26,17 @@ pub struct Domain {
     /// Last aligned consensus position
     pub cons_end: usize,
     // One alignment state per codon
-    states: Vec<AlignedPosition>,
+    pub(crate) states: Vec<AlignedPosition>,
     // First index the AHo tail residue may not reach: the next domain's start, or the sequence end.
     pub(super) tail_limit: usize,
     /// The strand the domain was read on
     pub strand: Strand,
     // Each codon's amino acid, frameshifts repaired
-    translated: String,
+    pub(crate) translated: String,
     // Each codon's bases in the read, on `strand`
-    codon_spans: Vec<Range<usize>>,
+    pub(crate) codon_spans: Vec<Range<usize>>,
 
-    residue_after_end: Option<char>,
+    pub(crate) residue_after_end: Option<char>,
 }
 
 impl Domain {

@@ -183,7 +183,7 @@ heavy = "QVQLVQSGAEVKRPGSSVTVSCKASGGSFSTYALSWVRQAPGRGLEWMGGVIPLLTITNYAPRFQGRITIT
 gfp = "MSKGEELFTGVVPILVELDGDVNGHKFSVSGEGEGDATYGKLTLKFICTTGKLPVPWPTLVTTFSYGVQCFSRYPDHMKQHDFFKSAMPEGYVQERTIFFKDDGNYKTRAEVKFEGDTLVNRIELKGIDFKEDGNILGHKLEYNYNSHNVYIMADKQKNGIKVNFKIRHNIEDGSVQLADHYQQNTPIGDGPVLLPDNHYLSTQSALSKDPNEKRDHMVLLEFVTAAGITHGMDELYK"
 
 annotator = Annotator(chains=["ig"], scheme="imgt")
-print(round(annotator.number(heavy).confidence, 3))  # 0.779
+print(round(annotator.number(heavy).confidence, 3))  # 0.781
 
 result = annotator.number(gfp)
 print(result.error_kind)  # low_confidence
@@ -305,7 +305,7 @@ fragment = heavy[-28:] + "G" * 40
 assert annotator.number(fragment).error is None
 (result,) = annotator.number_domains(fragment)
 assert result.error_kind == "domain_too_short"
-print(result.error)  # domain length 28 is below minimum 30
+print(result.error)  # domain length 28 residues is below minimum 30 residues
 ```
 
 ## Input rules
@@ -317,7 +317,7 @@ print(result.error)  # domain length 28 is below minimum 30
   character and its 0-based position.
 - **Non-standard letters** such as `X`, `B` or `Z` are accepted and numbered, but score as a
   mismatch (−4), so they lower the [confidence](#confidence) at counted positions: one `X` at
-  IMGT position 6 of the heavy chain above lowers it from 0.773 to 0.756.
+  IMGT position 6 of the heavy chain above lowers it from 0.781 to 0.765.
 - **Case**: lower and upper case score the same, and residues come back as you gave them.
 - **Whitespace**: the Python, JavaScript and Rust APIs take the sequence as given, so a trailing
   newline or a space inside the sequence is an invalid character; strip it first. The command

@@ -166,7 +166,7 @@ export interface SegmentationResult {
     postfix: string | null;
     /** Error message if segmentation failed, null on success. */
     error: string | null;
-    /** What went wrong if segmentation failed: `"invalid_sequence"`, `"low_confidence"` or, from {@link Annotator.segmentDomains} only, `"domain_too_short"`. Null on success. */
+    /** What went wrong if segmentation failed: `"invalid_sequence"`, `"low_confidence"` or, from {@link Annotator.segmentDomains} only, `"domain_too_short"`; from {@link NucleotideAnnotator.segment} too, for a domain of fewer than 30 residues. Null on success. */
     errorKind: string | null;
 }
 
@@ -311,7 +311,7 @@ export interface NucleotideNumberingResult {
     isProductive: boolean | null;
     /** Error message if numbering failed, null on success. */
     error: string | null;
-    /** What went wrong if numbering failed: `"invalid_sequence"` (shorter than 90 or longer than 30,000 bases, or holding a character other than A, C, G, T, U or N), `"low_confidence"` or, from {@link NucleotideAnnotator.numberDomains} only, `"domain_too_short"`. Null on success. */
+    /** What went wrong if numbering failed: `"invalid_sequence"` (shorter than 90 or longer than 30,000 bases, or holding a character other than A, C, G, T, U or N), `"low_confidence"` or `"domain_too_short"` (confident, but fewer than 30 residues). Null on success. */
     errorKind: string | null;
 }
 
@@ -355,6 +355,11 @@ export class NucleotideAnnotator {
         repairFrameshifts?: boolean | null,
         reverseComplement?: boolean | null,
     );
+    /**
+     * Number the variable domain that aligns best in a nucleotide read: each position's amino acid
+     * in `numbering` and its codon's span in `codonSpans`, on `strand`. A read that can't be
+     * numbered gives a result with `error` and `errorKind` set.
+     */
     number(sequence: string): NucleotideNumberingResult;
     /**
      * Number every variable domain in a nucleotide read, such as both domains of an scFv. One

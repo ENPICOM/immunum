@@ -56,6 +56,9 @@ const IGHM_CH1_START: &str = "GGGAGTGCATCCGCCCCAACCCTTTTCCCCCTCGTCTCCTGTGAGAATTC
 const IGKC_START: &str = "CGAACTGTGGCTGCACCATCTGTCTTCATCTTCCCGCCATCTGATGAGCAGTTGAAATCT";
 // 360 random bases
 const RANDOM_DNA: &str = "CAGATTTTCATATTATGCAGAAAATCTACTTCGCCTGATACGAGTCGGTTATCTTCGGATACTGTATAGTCCCACCTGGTGATCCTATGCTTGTGAGTACCCAGAAAATAGCGACGGACCGCGGTGTTAAGTGTCGAGCTACATCACTTCTCATGTAGCCAGAAGGCTGCAACTCATCGACTCTATGTAGTGACCGCGTCGATGTCAAACCCCGGGGGGAGCTCAGATATCCGATACAGGGATGAAGAAATAACCTCATCCCATTGGTGACGAAAGGTTGTAAGTAGCTGGCCGCCGAGATAGCTGAGCGGCGAACCACTAGAAAAGGTTCAGACCCCGGAGCCCAGCCGTCACGATTGT";
+// Another 360 random bases. They end in CAA GTT (Gln-Val, how most heavy chains begin) and one
+// more base, so those two codons alone can be read as heavy-chain IMGT 1-2, at confidence 1.0.
+const RANDOM_DNA_ENDING_LIKE_FR1: &str = "AAAATATTCTCGCGTGAACAAGCACGGTTCAGTCCTTGAACGCCGGGAGGAGGGGGAAGTGTTTCTTCTGACCCTTGAGTACAAAGGGGTGCGATACAGCCTCCAACTGCCCAAAGCCTATATCACGACACTCTCGTCCGTAGATATCTTCCACGTAGACGGACTGTGGCATATTTGCACACGACATCAGGGCTCAACATTGTGAGAGGGCGTGTACCTAACCCCGTCACTCTAACTAATTTACCCGGAGAGTGCGAGGTCGGTGGCCTTGACATTTACGAACTGTATGGAGCAGCATTGCCTTATAAATCGCACCTTTCCGGCTTCAGTACCAAGTTCTCGCCTCTTAAATACAAGTTA";
 
 const FIXTURES: [(&str, &str, &str); 4] = [
     (HEAVY_DNA, HEAVY_PROTEIN, "AKGHDYVWGSYAYTRTIDY"),
@@ -227,15 +230,21 @@ fn nt_fixtures_are_valid() {
     assert_ne!(OUT_OF_FRAME_HEAVY_DNA.len() % 3, 0);
 }
 
-// DNA that holds no antibody isn't numbered at the default minimum confidence: random bases, and
-// a heavy chain read backwards (not complemented), which has its composition but no codons
+// DNA that holds no antibody isn't numbered: random bases, and a heavy chain read backwards (not
+// complemented), which has its composition but no codons, fall below the default minimum
+// confidence. Random bases whose last two codons read like the start of FR1 align confidently,
+// but a domain of two codons is too short to be one.
 #[test]
 fn nt_dna_without_an_antibody_is_rejected() {
     let annotator = Annotator::new(IG_CHAINS, Scheme::IMGT, true, true, None).unwrap();
     let backwards: String = HEAVY_DNA.chars().rev().collect();
-    for read in [RANDOM_DNA, &backwards] {
+    for (read, kind) in [
+        (RANDOM_DNA, "low_confidence"),
+        (RANDOM_DNA_ENDING_LIKE_FR1, "domain_too_short"),
+        (&backwards, "low_confidence"),
+    ] {
         let error = annotator.number(read).unwrap_err();
-        assert_eq!(error.kind(), "low_confidence", "{error}");
+        assert_eq!(error.kind(), kind, "{error}");
     }
 }
 
@@ -787,7 +796,7 @@ fn nt_lambda_fr3_70_71_homopolymer_error_is_repaired() {
     }
 }
 
-// Two errors in one read, a G lost in FR1 8-9 and one in FR2 48-49, 40 codons apart: both
+// Two errors in one read, a G lost in FR1 8-9 and one in FR2 48-49, 35 codons apart: both
 // repaired to the clean protein, and both reported in read order. In the read the FR2 run
 // starts a base earlier.
 #[test]
@@ -818,9 +827,10 @@ fn nt_errors_in_two_frameworks_are_both_repaired() {
 }
 
 // Nanopore can miscount a long run by two: two Gs lost from the six over FR1 16-17. Reported as
-// one event of two bases. Next to the run, a skipped position may compete with a second
-// one-base repair, so only the domain as a whole is asserted: numbered from 1 through 128 with
-// its conserved Cys 23, Cys 104 and Trp 118, and spanning the whole read.
+// one event of two bases at the run, its residue imputed. Next to the run, a skipped position may
+// compete with a second one-base repair, so the numbering is only asserted as a whole, not
+// position by position: from 1 through 128 with its conserved Cys 23, Cys 104 and Trp 118, and
+// spanning the whole read.
 #[test]
 fn nt_two_bases_lost_in_a_long_run_keep_the_domain_whole() {
     let read: String = deleted(HEAVY_DNA, 42, 2);

@@ -1142,14 +1142,14 @@ fn nt_real_single_base_insertion_is_repaired() {
 // A real sequencing error inside the CDR3, a T lost from the TTTT over 114-115: repaired like an
 // error anywhere else
 #[test]
-fn nt_real_cdr3_deletion_is_reported() {
+fn nt_real_cdr3_deletion_is_repaired() {
     assert_error_repaired(&CDR3_DELETION);
 }
 
 // The other kind inside the CDR3, a G added to the GGG at 110, in a forward read: repaired like
 // an error anywhere else
 #[test]
-fn nt_real_cdr3_insertion_is_reported() {
+fn nt_real_cdr3_insertion_is_repaired() {
     assert_error_repaired(&CDR3_INSERTION);
 }
 
@@ -1229,13 +1229,14 @@ fn nt_real_deletion_after_fr4_changes_nothing() {
 //   no repair:  GAT CCG GCA GCC CGC CGG              = -8.92
 //                D   P   A   A   R   R
 //              -3.00 -1.74 -1.00 1.51 -1.82 -1.87
-//   repair:     GATC CGG CAG CCC GC  CGG             = -21.12
+//   repair:     GATC CGG CAG CCC GC  CGG             = -24.24
 //                X    R   Q   P   X   R
 //              -4.00 4.22 5.00 0.70 -4.00 -1.87
-//              -12.00 (4-base codon)  -9.17 (2-base codon at the 45-46 hotspot)
+//              -24.29 for the two indels: a base gained at 42 (4-base codon) and one lost at
+//              the 45-46 hotspot (2-base codon)
 //
 // Even free repairs would win by only 9, since both repaired codons are X; the indels cost
-// 21.17. Each would have to cost under about 4.5, and repairs that cheap would collect in the
+// 24.29. Each would have to cost under about 4.5, and repairs that cheap would collect in the
 // CDRs. Confidence still drops, from 0.83 to 0.76.
 #[test]
 #[ignore = "two errors outside runs this close aren't repaired: the codons between are read in the wrong frame"]

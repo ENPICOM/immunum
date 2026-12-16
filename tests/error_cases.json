@@ -101,7 +101,7 @@
       "scheme": "imgt",
       "sequence": "GGGGGGGGGGGGGGGGGGGGGGGQVQLVQSGAEVK",
       "kind": "domain_too_short",
-      "message": "domain length 12 is below minimum 30"
+      "message": "domain length 12 residues is below minimum 30 residues"
     }
   ]
 }

@@ -26,7 +26,8 @@ an invalid one, gives a single result with the error set.
 
 `NucleotideAnnotator` (experimental) counts bases instead of residues: a read is
 `invalid_sequence` when it is shorter than 90 or longer than 30,000 bases, or holds a character
-other than A, C, G, T, U or N, and a domain shorter than 90 bases is `domain_too_short`.
+other than A, C, G, T, U or N. A domain of fewer than 30 residues (codons) is `domain_too_short`
+from every method, `number` and `segment` included, not only from `*_domains`.
 Lowercase bases are valid, but a read holding any is copied to uppercase first, so uppercase
 reads are faster.
 
@@ -123,7 +124,7 @@ console.log(failed.error);     // "sequence length 4 is below minimum 30"
 
 Setting up returns `immunum::Error`; numbering one sequence returns `immunum::SequenceError`, so a
 sequence's result can only fail with `InvalidSequence` or `LowConfidence`, plus `DomainTooShort`
-from the domain search. Both have `kind()`, the code every other interface reports, and both are
+from the domain search (and, for `nucleotide::Annotator`, from `number` and `segment` too). Both have `kind()`, the code every other interface reports, and both are
 `#[non_exhaustive]`:
 
 ```rust

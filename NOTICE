@@ -2,8 +2,9 @@ immunum
 Copyright (c) 2026 ENPICOM. Licensed under the MIT License (see LICENSE).
 
 This repository also contains third-party data: the antibody sequencing reads in the tests of
-src/annotator.rs (module nt_tests_real), each a single read copied unchanged. They come from the
-studies below, through the Observed Antibody Space database and the European Nucleotide Archive.
+src/nucleotide/tests/real.rs (module nucleotide::tests::real), each a single read copied
+unchanged. They come from the studies below, through the Observed Antibody Space database and
+the European Nucleotide Archive.
 
 Observed Antibody Space (OAS), https://opig.stats.ox.ac.uk/webapps/oas/
   Available under the Creative Commons Attribution 4.0 International licence (CC BY 4.0),
