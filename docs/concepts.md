@@ -392,4 +392,6 @@ its settings, so it works with thread and process pools; see
 ### How do I number nucleotide sequences?
 
 Use `NucleotideAnnotator` (experimental). It translates a read as it aligns it, on either strand,
-and repairs frameshifts; see [Nucleotide sequences](usage/python.md#nucleotide-sequences-experimental).
+and repairs frameshifts; see Nucleotide sequences in the
+[Python](usage/python.md#nucleotide-sequences-experimental) and
+[JavaScript](usage/javascript.md#nucleotide-sequences-experimental) guides.

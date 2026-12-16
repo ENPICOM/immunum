@@ -11,7 +11,7 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { Annotator, regionsFor, schemeSupportsChain } from "../pkg/immunum.js";
+import { Annotator, NucleotideAnnotator, regionsFor, schemeSupportsChain } from "../pkg/immunum.js";
 
 // The errors every interface reports, with their kind and message
 const ERROR_CASES = JSON.parse(readFileSync(new URL("./error_cases.json", import.meta.url)));
@@ -368,4 +368,142 @@ describe("segment()", () => {
     const regions = ["prefix", "fr1", "cdr1", "fr2", "cdr2", "fr3", "cdr3", "fr4", "postfix"];
     assert.equal(regions.map((r) => result[r]).join(""), sequence);
   });
+});
+
+// The nucleotide binding: these tests check that every field reaches JavaScript as documented, not
+// how reads are aligned, which src/nucleotide/tests covers.
+//
+// A synthetic naive heavy chain, codon 1 through FR4, from src/nucleotide/tests/synthetic.rs:
+// IGHV3-23*01, IGHD3-16*01, IGHJ4*01.
+const HEAVY_DNA =
+  "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA";
+// HEAVY_DNA with one base lost at 217, in the codon of IMGT position 81 (FR3), which shifts the
+// reading frame
+const HEAVY_DNA_LOST_BASE = HEAVY_DNA.slice(0, 217) + HEAVY_DNA.slice(218);
+
+const COMPLEMENT = { A: "T", T: "A", C: "G", G: "C" };
+const reverseComplement = (dna) => [...dna].reverse().map((b) => COMPLEMENT[b]).join("");
+
+const NUCLEOTIDE_FIELDS = [
+  "chain",
+  "scheme",
+  "confidence",
+  "numbering",
+  "queryStart",
+  "queryEnd",
+  "strand",
+  "codonSpans",
+  "frameshifts",
+  "translated",
+  "isProductive",
+];
+const REGIONS = ["prefix", "fr1", "cdr1", "fr2", "cdr2", "fr3", "cdr3", "fr4", "postfix"];
+
+describe("NucleotideAnnotator", () => {
+  const annotator = new NucleotideAnnotator(AB_CHAINS, "imgt");
+
+  for (const c of ERROR_CASES.setup) {
+    it(`throws ${c.kind} for chains ${JSON.stringify(c.chains)}, scheme ${c.scheme}, minConfidence ${c.min_confidence}`, () => {
+      assertThrowsCase(
+        () => new NucleotideAnnotator(c.chains, c.scheme, c.min_confidence ?? undefined),
+        c,
+      );
+    });
+  }
+
+  it("number fills every field", () => {
+    const got = annotator.number(HEAVY_DNA);
+    assert.deepEqual([got.chain, got.scheme, got.strand], ["H", "IMGT", "forward"]);
+    assert.equal(typeof got.confidence, "number");
+    assert.ok(got.numbering instanceof Map);
+    assert.equal(got.numbering.get("1"), "E");
+    assert.equal([...got.numbering.values()].join(""), got.translated);
+    assert.deepEqual([got.queryStart, got.queryEnd], [0, HEAVY_DNA.length - 1]);
+    assert.deepEqual(got.frameshifts, []);
+    assert.equal(got.isProductive, true);
+    assert.deepEqual([got.error, got.errorKind], [null, null]);
+  });
+
+  it("codonSpans hold each position's codon", () => {
+    const got = annotator.number(HEAVY_DNA);
+    assert.ok(got.codonSpans instanceof Map);
+    assert.deepEqual([...got.codonSpans.keys()], [...got.numbering.keys()]);
+    const codons = [...got.codonSpans.values()].map(([start, end]) => HEAVY_DNA.slice(start, end));
+    assert.deepEqual(codons, HEAVY_DNA.match(/.{3}/g));
+  });
+
+  it("reports a frameshift at its position", () => {
+    const got = annotator.number(HEAVY_DNA_LOST_BASE);
+    assert.deepEqual(got.frameshifts, [
+      { position: "81", kind: "deletion", length: 1, imputed: false },
+    ]);
+    const [start, end] = got.codonSpans.get("81");
+    assert.equal(end - start, 2);
+    assert.equal(got.numbering.get("81"), "X");
+    assert.equal(got.isProductive, false);
+  });
+
+  it("passes repairFrameshifts on", () => {
+    const unrepaired = new NucleotideAnnotator(AB_CHAINS, "imgt", 0.0, false);
+    const got = unrepaired.number(HEAVY_DNA_LOST_BASE);
+    assert.deepEqual(got.frameshifts, []);
+    assert.deepEqual(new Set([...got.codonSpans.values()].map(([s, e]) => e - s)), new Set([3]));
+    unrepaired.free();
+  });
+
+  it("reports the reverse strand for a reverse read", () => {
+    assert.equal(annotator.number(reverseComplement(HEAVY_DNA)).strand, "reverse");
+  });
+
+  it("passes reverseComplement on", () => {
+    const forwardOnly = new NucleotideAnnotator(AB_CHAINS, "imgt", null, null, false);
+    assert.equal(forwardOnly.number(reverseComplement(HEAVY_DNA)).errorKind, "low_confidence");
+    forwardOnly.free();
+  });
+
+  for (const [read, strand] of [
+    [HEAVY_DNA, "forward"],
+    [reverseComplement(HEAVY_DNA), "reverse"],
+  ]) {
+    it(`segment returns [bases, aminoAcids, strand] (${strand})`, () => {
+      const got = annotator.segment(read);
+      assert.equal(got.length, 3);
+      const [bases, aminoAcids, gotStrand] = got;
+      assert.equal(gotStrand, strand);
+      for (const segments of [bases, aminoAcids]) {
+        assert.deepEqual(Object.keys(segments).sort(), [...REGIONS, "error", "errorKind"].sort());
+      }
+      const regions = REGIONS.slice(1, -1).map((r) => aminoAcids[r]).join("");
+      assert.equal(regions, annotator.number(read).translated);
+      assert.equal(bases.cdr3.length, 3 * aminoAcids.cdr3.length);
+    });
+  }
+
+  it("numberDomains and segmentDomains of one domain are what number and segment return", () => {
+    assert.deepEqual(annotator.numberDomains(HEAVY_DNA), [annotator.number(HEAVY_DNA)]);
+    assert.deepEqual(annotator.segmentDomains(HEAVY_DNA), [annotator.segment(HEAVY_DNA)]);
+  });
+
+  for (const [name, sequence, message] of [
+    ["too short", "ACGT", "sequence length 4 is below minimum 90"],
+    ["a protein", IGH_SEQ, "invalid character 'Q' at position 0"],
+  ]) {
+    it(`returns the error for ${name} from all four methods`, () => {
+      const assertFailed = (result, fields) => {
+        assert.deepEqual([result.error, result.errorKind], [message, "invalid_sequence"]);
+        for (const field of fields) {
+          assert.equal(result[field], null, field);
+        }
+      };
+      assertFailed(annotator.number(sequence), NUCLEOTIDE_FIELDS);
+      const [numbered] = annotator.numberDomains(sequence);
+      assertFailed(numbered, NUCLEOTIDE_FIELDS);
+      const [segmented] = annotator.segmentDomains(sequence);
+      for (const [bases, aminoAcids, strand] of [annotator.segment(sequence), segmented]) {
+        assertFailed(bases, REGIONS);
+        assertFailed(aminoAcids, REGIONS);
+        assert.equal(strand, null);
+      }
+    });
+  }
 });
