@@ -345,6 +345,14 @@ impl NucleotideAnnotator {
             .collect()
     }
 
+    /// The built annotator as bytes, which the Polars plugin reads back
+    fn _state<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let state = to_allocvec(&self.annotator).map_err(|e| {
+            PyRuntimeError::new_err(format!("can't serialize NucleotideAnnotator: {e}"))
+        })?;
+        Ok(PyBytes::new(py, &state))
+    }
+
     /// Pickled as the class and the arguments that made it
     fn __reduce__<'py>(slf: &Bound<'py, Self>) -> (Bound<'py, PyType>, NucleotideAnnotatorArgs) {
         let this = slf.get();

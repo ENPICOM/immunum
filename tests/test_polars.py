@@ -398,3 +398,294 @@ class TestPolarsErrorCases:
             .to_dicts()
         )
         assert row["error"] is None
+
+
+# Nucleotide input: these tests check that each expression returns what `NucleotideAnnotator`
+# returns, field for field, not how reads are aligned, which src/nucleotide/tests covers.
+#
+# A synthetic naive heavy chain, codon 1 through FR4: IGHV3-23*01, IGHD3-16*01, IGHJ4*01.
+HEAVY_DNA = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+# IGKV1-12*01 and IGKJ2*01, codon 1 through FR4
+KAPPA_DNA = "GACATCCAGATGACCCAGTCTCCATCTTCCGTGTCTGCATCTGTAGGAGACAGAGTCACCATCACTTGTCGGGCGAGTCAGGGTATTAGCAGCTGGTTAGCCTGGTATCAGCAGAAACCAGGGAAAGCCCCTAAGCTCCTGATCTATGCTGCATCCAGTTTGCAAAGTGGGGTCCCATCAAGGTTCAGCGGCAGTGGATCTGGGACAGATTTCACTCTCACCATCAGCAGCCTGCAGCCTGAAGATTTTGCAACTTACTATTGTCAACAGGCTAACAGTTTCCCTCACACTTTTGGCCAGGGGACCAAGCTGGAGATCAAA"
+# HEAVY_DNA with one base lost at 217, in the codon of IMGT position 81 (FR3)
+HEAVY_DNA_LOST_BASE = HEAVY_DNA[:217] + HEAVY_DNA[218:]
+SCFV_DNA = HEAVY_DNA + "GGTGGAGGCGGTTCA" * 3 + KAPPA_DNA
+
+
+def reverse_complement(dna):
+    return dna[::-1].translate(str.maketrans("ACGT", "TGCA"))
+
+
+# A forward read, a reverse one, a frameshifted one, an scFv read on its reverse strand, one too
+# short to number and one with no domain
+NUCLEOTIDE_READS = [
+    HEAVY_DNA,
+    reverse_complement(HEAVY_DNA),
+    HEAVY_DNA_LOST_BASE,
+    reverse_complement(SCFV_DNA),
+    "ACGT",
+    "A" * 120,
+]
+NUCLEOTIDE_FUNCTIONS = [
+    "number_nucleotide",
+    "number_domains_nucleotide",
+    "segment_nucleotide",
+    "segment_domains_nucleotide",
+]
+
+
+def as_nucleotide_numbering(row: dict) -> dict:
+    """A Polars nucleotide numbering row in the shape of `asdict` of
+    `NucleotideAnnotator.number`'s result: its lists of structs back into dicts."""
+    if row["numbering"] is None:
+        return row
+    return {
+        **row,
+        "numbering": {r["position"]: r["residue"] for r in row["numbering"]},
+        "codon_spans": {
+            s["position"]: (s["start"], s["end"]) for s in row["codon_spans"]
+        },
+    }
+
+
+def as_nucleotide_segmentation(segments) -> dict:
+    """`NucleotideAnnotator.segment`'s `(bases, amino_acids, strand)` in the shape of a Polars
+    nucleotide segmentation row."""
+    from dataclasses import asdict
+
+    bases, amino_acids, strand = segments
+    return {
+        "bases": asdict(bases),
+        "amino_acids": asdict(amino_acids),
+        "strand": strand,
+    }
+
+
+def nucleotide_expression(function: str, annotator, prebuilt: bool):
+    """`function` on the read column, with `annotator` itself or with the names it was built
+    from."""
+    if prebuilt:
+        return getattr(imp, function)("read", annotator=annotator)
+    return getattr(imp, function)("read", chains=["ig"], scheme="IMGT")
+
+
+@pytest.fixture(scope="module")
+def nucleotide_annotator():
+    return immunum.NucleotideAnnotator(["ig"], "IMGT")
+
+
+class TestPolarsNucleotideMatchesAnnotator:
+    """Every nucleotide expression returns what `NucleotideAnnotator` returns for the same read,
+    with the same fields."""
+
+    @PREBUILT
+    def test_number(self, nucleotide_annotator, prebuilt):
+        from dataclasses import asdict, fields
+        from immunum import NucleotideNumberingResult
+
+        expr = nucleotide_expression(
+            "number_nucleotide", nucleotide_annotator, prebuilt
+        )
+        rows = (
+            polars.DataFrame({"read": NUCLEOTIDE_READS})
+            .select(expr.alias("n"))
+            .unnest("n")
+            .to_dicts()
+        )
+        assert list(rows[0]) == [f.name for f in fields(NucleotideNumberingResult)]
+        assert [as_nucleotide_numbering(row) for row in rows] == [
+            asdict(nucleotide_annotator.number(read)) for read in NUCLEOTIDE_READS
+        ]
+
+    @PREBUILT
+    def test_segment(self, nucleotide_annotator, prebuilt):
+        expr = nucleotide_expression(
+            "segment_nucleotide", nucleotide_annotator, prebuilt
+        )
+        rows = (
+            polars.DataFrame({"read": NUCLEOTIDE_READS})
+            .select(expr.alias("s"))
+            .unnest("s")
+            .to_dicts()
+        )
+        assert rows == [
+            as_nucleotide_segmentation(nucleotide_annotator.segment(read))
+            for read in NUCLEOTIDE_READS
+        ]
+
+    @PREBUILT
+    @pytest.mark.parametrize(
+        "function", ["number_domains_nucleotide", "segment_domains_nucleotide"]
+    )
+    def test_domains(self, nucleotide_annotator, function, prebuilt):
+        from dataclasses import asdict
+
+        reads = [*NUCLEOTIDE_READS, None]
+        expr = nucleotide_expression(function, nucleotide_annotator, prebuilt)
+        rows = polars.DataFrame({"read": reads}).select(expr.alias("d"))["d"].to_list()
+        if function == "number_domains_nucleotide":
+            got = [
+                None if row is None else [as_nucleotide_numbering(d) for d in row]
+                for row in rows
+            ]
+            expected = [
+                None
+                if read is None
+                else [asdict(d) for d in nucleotide_annotator.number_domains(read)]
+                for read in reads
+            ]
+        else:
+            got = rows
+            expected = [
+                None
+                if read is None
+                else [
+                    as_nucleotide_segmentation(d)
+                    for d in nucleotide_annotator.segment_domains(read)
+                ]
+                for read in reads
+            ]
+        assert got == expected
+        assert [None if row is None else len(row) for row in got] == [
+            1,
+            1,
+            1,
+            2,
+            1,
+            1,
+            None,
+        ]
+
+
+class TestPolarsNucleotide:
+    def test_number_dtype(self):
+        df = polars.DataFrame({"read": [HEAVY_DNA]}).select(
+            imp.number_nucleotide("read", chains=["ig"], scheme="IMGT").alias("n")
+        )
+        assert df["n"].dtype == polars.Struct(
+            {
+                "chain": polars.String,
+                "scheme": polars.String,
+                "confidence": polars.Float32,
+                "numbering": polars.List(
+                    polars.Struct({"position": polars.String, "residue": polars.String})
+                ),
+                "query_start": polars.UInt32,
+                "query_end": polars.UInt32,
+                "strand": polars.String,
+                "codon_spans": polars.List(
+                    polars.Struct(
+                        {
+                            "position": polars.String,
+                            "start": polars.UInt32,
+                            "end": polars.UInt32,
+                        }
+                    )
+                ),
+                "frameshifts": polars.List(
+                    polars.Struct(
+                        {
+                            "position": polars.String,
+                            "kind": polars.String,
+                            "length": polars.UInt32,
+                            "imputed": polars.Boolean,
+                        }
+                    )
+                ),
+                "translated": polars.String,
+                "is_productive": polars.Boolean,
+                "error": polars.String,
+                "error_kind": polars.String,
+            }
+        )
+
+    def test_segment_dtype(self):
+        df = polars.DataFrame({"read": [HEAVY_DNA]}).select(
+            imp.segment_nucleotide("read", chains=["ig"], scheme="IMGT").alias("s"),
+            imp.segment("read", chains=["ig"], scheme="IMGT").alias("protein"),
+        )
+        assert df["s"].dtype == polars.Struct(
+            {
+                "bases": df["protein"].dtype,
+                "amino_acids": df["protein"].dtype,
+                "strand": polars.String,
+            }
+        )
+
+    @pytest.mark.parametrize("function", ["number_nucleotide", "segment_nucleotide"])
+    def test_a_null_read_gives_a_null_row(self, function):
+        expr = getattr(imp, function)("read", chains=["ig"], scheme="IMGT")
+        [row] = (
+            polars.DataFrame({"read": [None]}, schema={"read": polars.String})
+            .select(expr.alias("r"))
+            .unnest("r")
+            .to_dicts()
+        )
+
+        def leaves(value):
+            if isinstance(value, dict):
+                return [leaf for v in value.values() for leaf in leaves(v)]
+            return [value]
+
+        assert set(leaves(row)) == {None}
+
+    def test_repair_frameshifts_is_passed_on(self):
+        expr = imp.number_nucleotide(
+            "read",
+            chains=["ig"],
+            scheme="IMGT",
+            min_confidence=0.0,
+            repair_frameshifts=False,
+        )
+        [row] = (
+            polars.DataFrame({"read": [HEAVY_DNA_LOST_BASE]})
+            .select(expr.alias("n"))["n"]
+            .to_list()
+        )
+        assert row["frameshifts"] == []
+        assert {s["end"] - s["start"] for s in row["codon_spans"]} == {3}
+
+    def test_reverse_complement_is_passed_on(self):
+        expr = imp.number_nucleotide(
+            "read", chains=["ig"], scheme="IMGT", reverse_complement=False
+        )
+        [row] = (
+            polars.DataFrame({"read": [reverse_complement(HEAVY_DNA)]})
+            .select(expr.alias("n"))["n"]
+            .to_list()
+        )
+        assert row["error_kind"] == "low_confidence"
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"chains": ["ig"], "scheme": "IMGT"},
+            {"min_confidence": 0.3},
+            {"repair_frameshifts": False},
+            {"reverse_complement": True},
+        ],
+        ids=["names", "min_confidence", "repair_frameshifts", "reverse_complement"],
+    )
+    def test_options_and_an_annotator_together_raise(
+        self, nucleotide_annotator, options
+    ):
+        with pytest.raises(TypeError):
+            imp.number_nucleotide("read", annotator=nucleotide_annotator, **options)
+
+    @pytest.mark.parametrize("function", NUCLEOTIDE_FUNCTIONS)
+    def test_neither_names_nor_an_annotator_raise(self, function):
+        with pytest.raises(TypeError):
+            getattr(imp, function)("read")
+
+    @pytest.mark.parametrize("function", NUCLEOTIDE_FUNCTIONS)
+    @pytest.mark.parametrize("case", ERROR_CASES["setup"])
+    def test_setup_raises_when_the_expression_is_built(self, case, function):
+        with pytest.raises(immunum.Error) as raised:
+            getattr(imp, function)(
+                "read",
+                chains=case["chains"],
+                scheme=case["scheme"],
+                min_confidence=case["min_confidence"],
+            )
+        assert raised.value.kind == case["kind"]
+        assert str(raised.value) == case["message"]

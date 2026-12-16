@@ -103,6 +103,93 @@ print(domains)
 assert domains["cdr3"].to_list() == ["AREGTTGKPIGAFAH", "QQHYTTPPT", "AREGTTGKPIGAFAH", "QQHYTTPPT"]
 ```
 
+## Nucleotide sequences (experimental)
+
+Four more expressions number and segment DNA or RNA reads as
+[`NucleotideAnnotator`](python.md#nucleotide-sequences-experimental) does: codon by codon, on both
+strands, frameshifts repaired. As for protein, each returns what the matching
+`NucleotideAnnotator` method returns, field for field and in the same order, with dicts as lists
+of structs keyed by position.
+
+| Expression | Returns per read |
+|---|---|
+| `number_nucleotide` | a struct with the fields `NucleotideAnnotator.number` returns: `chain`, `scheme`, `confidence`, `numbering` (a list of `{position, residue}` structs), `query_start`, `query_end`, `strand`, `codon_spans` (a list of `{position, start, end}` structs, end exclusive, in the order of `numbering`), `frameshifts` (a list of `{position, kind, length, imputed}` structs), `translated`, `is_productive`, `error`, `error_kind` |
+| `segment_nucleotide` | a struct of what `NucleotideAnnotator.segment` returns: `bases` and `amino_acids`, each the struct `segment` gives for protein, and `strand` |
+| `number_domains_nucleotide`, `segment_domains_nucleotide` | a list of those structs, one per domain, all on one strand |
+
+Each takes `chains`, `scheme` and optionally `min_confidence`, `repair_frameshifts` and
+`reverse_complement`, or a prebuilt `NucleotideAnnotator` as `annotator=`. `query_start`,
+`query_end`, `codon_spans` and `bases` are on `strand`: for a `"reverse"` read, on its reverse
+complement. A read that can't be numbered has `error` and `error_kind` set: from
+`segment_nucleotide`, in both `bases` and `amino_acids`. To test success, use `strand`, which only
+success fills.
+
+```python
+import polars as pl
+import immunum.polars as imp
+
+# IGHV3-23, IGHD3-16 and IGHJ4: codon 1 through FR4
+read = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA"
+reverse = read[::-1].translate(str.maketrans("ACGT", "TGCA"))
+df = pl.DataFrame({
+    "id": ["forward", "reverse", "lost_base"],
+    "read": [read, reverse, read[:217] + read[218:]],  # lost_base: one base lost in FR3
+})
+
+# The strand each read was numbered on, whether it is productive, and its repaired frameshifts
+numbered = df.select(
+    "id", imp.number_nucleotide("read", chains=["ig"], scheme="imgt").alias("numbered")
+).unnest("numbered")
+summary = numbered.select("id", "strand", "is_productive", pl.col("frameshifts").list.len().alias("frameshifts"))
+print(summary)
+# shape: (3, 4)
+# ┌───────────┬─────────┬───────────────┬─────────────┐
+# │ id        ┆ strand  ┆ is_productive ┆ frameshifts │
+# │ ---       ┆ ---     ┆ ---           ┆ ---         │
+# │ str       ┆ str     ┆ bool          ┆ u32         │
+# ╞═══════════╪═════════╪═══════════════╪═════════════╡
+# │ forward   ┆ forward ┆ true          ┆ 0           │
+# │ reverse   ┆ reverse ┆ true          ┆ 0           │
+# │ lost_base ┆ forward ┆ false         ┆ 1           │
+# └───────────┴─────────┴───────────────┴─────────────┘
+assert summary["strand"].to_list() == ["forward", "reverse", "forward"]
+
+# Each frameshift, one row each
+frameshifts = numbered.select("id", "frameshifts").explode("frameshifts").unnest("frameshifts").drop_nulls()
+print(frameshifts)
+# shape: (1, 5)
+# ┌───────────┬──────────┬──────────┬────────┬─────────┐
+# │ id        ┆ position ┆ kind     ┆ length ┆ imputed │
+# │ ---       ┆ ---      ┆ ---      ┆ ---    ┆ ---     │
+# │ str       ┆ str      ┆ str      ┆ u32    ┆ bool    │
+# ╞═══════════╪══════════╪══════════╪════════╪═════════╡
+# │ lost_base ┆ 81       ┆ deletion ┆ 1      ┆ false   │
+# └───────────┴──────────┴──────────┴────────┴─────────┘
+assert frameshifts.rows() == [("lost_base", "81", "deletion", 1, False)]
+
+# CDR3 as bases and as amino acids: reach into `bases` and `amino_acids`
+cdr3 = df.select(
+    "id",
+    imp.segment_nucleotide("read", chains=["ig"], scheme="imgt").alias("segmented"),
+).select(
+    "id",
+    pl.col("segmented").struct.field("amino_acids").struct.field("cdr3").alias("cdr3_aa"),
+    pl.col("segmented").struct.field("bases").struct.field("cdr3").str.len_chars().alias("cdr3_bases"),
+)
+print(cdr3)
+# shape: (3, 3)
+# ┌───────────┬─────────────────────┬────────────┐
+# │ id        ┆ cdr3_aa             ┆ cdr3_bases │
+# │ ---       ┆ ---                 ┆ ---        │
+# │ str       ┆ str                 ┆ u32        │
+# ╞═══════════╪═════════════════════╪════════════╡
+# │ forward   ┆ AKGHDYVWGSYAYTRTIDY ┆ 57         │
+# │ reverse   ┆ AKGHDYVWGSYAYTRTIDY ┆ 57         │
+# │ lost_base ┆ AKGHDYVWGSYAYTRTIDY ┆ 57         │
+# └───────────┴─────────────────────┴────────────┘
+assert cdr3["cdr3_aa"].to_list() == ["AKGHDYVWGSYAYTRTIDY"] * 3
+```
+
 ## Performance
 
 - Select only the fields you need, and as late as possible: on big data, queries get
