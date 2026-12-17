@@ -1,0 +1,28 @@
+src/bin/benchmark.rs
+  s_5985f63f089908::t_9c50321fe859a1 5-7,29-31,103-106,120-123,140-146
+src/validation.rs
+  s_5985f63f089908::t_c4ee6d506de552 3,6,8,251-360
+tests/test_python.py
+  s_5985f63f089908::t_444eaacb210295 1,6-7,13,541-594
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "048196ba20c5d98111e39aff11d9400e23737061",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_5985f63f089908": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "635add03-e11d-424c-ba88-fd49eec5d0b8",
+        "model": "unknown"
+      },
+      "human_author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
