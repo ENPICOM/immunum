@@ -11,8 +11,7 @@ places it in the chain's full SEQRES sequence from the PDB.
 A domain is kept only if every residue IMGT lists for it is numbered and the residues form one
 contiguous stretch of the SEQRES sequence, so there are no unobserved residues inside the domain.
 Domains are deduplicated on chain type and sequence; a sequence that IMGT numbers in more than one
-way is dropped. Each kept domain gets a dev or test split from a hash of its chain type and CDR3,
-so that variants of one antibody land on the same side.
+way is dropped.
 
 Writes `domains.tsv` (one row per domain) and `manifest.json` (input checksums and counts of every
 reason a domain was dropped). IMGT serves only its latest release, so a rebuild reproduces the
@@ -48,10 +47,6 @@ V_DOMAINS = {
     "V-GAMMA": "G",
     "V-DELTA": "D",
 }
-# IMGT CDR3 positions, used as the split key
-CDR3_START, CDR3_END = 105, 117
-TEST_FRACTION = 0.5
-
 # Shorter "domains" are fragments: some entries interleave V-domain rows with rows of another type
 MIN_DOMAIN_LENGTH = 70
 
@@ -309,19 +304,6 @@ def fetch_species(pdb_ids: list[str], cache: Path) -> dict[str, dict[str, str]]:
     return species
 
 
-def split_of(chain: str, labels: list[str], residues: str) -> str:
-    """dev or test, from a hash of the chain type and the CDR3 residues."""
-    cdr3 = "".join(
-        aa
-        for label, aa in zip(labels, residues)
-        if CDR3_START <= int(re.match(r"\d+", label).group()) <= CDR3_END
-    )
-    bucket = (
-        int(hashlib.sha256(f"{chain}:{cdr3}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
-    )
-    return "test" if bucket < TEST_FRACTION else "dev"
-
-
 def build(
     domains: list[Domain], seqres: dict, species: dict
 ) -> tuple[list[dict], Counter]:
@@ -385,7 +367,6 @@ def build(
         dropped["duplicate sequence"] += len(group) - 1
         # The entry with the shortest full chain, then the lowest PDB ID, represents the sequence
         row = min(group, key=lambda g: (len(g["full_seq"]), g["pdb"], g["chain_id"]))
-        row["split"] = split_of(chain, row["numbering"].split(" "), residues)
         rows.append(row)
     rows.sort(key=lambda r: (r["chain"], r["pdb"], r["chain_id"], r["domain_start"]))
     return rows, dropped
@@ -397,7 +378,6 @@ COLUMNS = [
     "chain_id",
     "chain",
     "species",
-    "split",
     "corrections",
     "domain_start",
     "domain_seq",
@@ -433,7 +413,7 @@ def main() -> None:
             row["id"] = f"{row['pdb']}_{row['chain_id']}_{row['domain_start']}"
             out.write("\t".join(str(row[c]) for c in COLUMNS) + "\n")
 
-    kept = Counter((r["chain"], r["split"]) for r in rows)
+    kept = Counter(r["chain"] for r in rows)
     manifest = {
         "imgt_release": release,
         "inputs": {
@@ -446,7 +426,7 @@ def main() -> None:
         },
         "v_domains_read": len(domains),
         "dropped": dict(sorted(dropped.items())),
-        "kept": {f"{c}_{s}": n for (c, s), n in sorted(kept.items())},
+        "kept": dict(sorted(kept.items())),
         "corrected": dict(
             sorted(
                 Counter(

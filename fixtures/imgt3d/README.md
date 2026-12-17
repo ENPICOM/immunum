@@ -13,7 +13,6 @@ the reasons domains were dropped are in `manifest.json`.
 | `pdb`, `chain_id` | PDB entry and author chain ID |
 | `chain` | Chain type the domain is numbered as: H, K, L, A, B, G or D |
 | `species` | Source organism from the RCSB entry |
-| `split` | `dev` for tuning, `test` for reporting; from a hash of chain type and CDR3 |
 | `corrections` | Corrections applied to IMGT's labels, comma-separated; empty for most domains |
 | `domain_start` | 0-based offset of the domain in `full_seq` |
 | `domain_seq` | The domain's residues |
@@ -45,6 +44,15 @@ favour stays in the reference as it is: the tools are wrong there.
 The remaining domains where every tool disagrees with IMGT, about 110 in small groups of 1 to 8
 across framework 3, CDR3 and FR4, haven't been reviewed yet one by one. Every tool loses the same
 domains there, so they don't change how the tools compare.
+
+## No held-out split
+
+Scores are reported on the whole set. immunum learns nothing from it: its consensus comes from
+IMGT/GENE-DB germlines, and its few tunable constants can't memorise 6,000 domains, so a held-out
+half would only halve the sample (one TRA domain is worth 0.8 points). Instead, a change to immunum
+has to be a general rule, never a fix aimed at particular structures, and it shouldn't lose
+accuracy on the other validation sets. If something with many parameters is ever fitted to these
+structures, such as a scoring matrix, it needs a held-out set first.
 
 Kaas Q., Ruiz M., Lefranc M.-P. IMGT/3Dstructure-DB and IMGT/StructuralQuery. Nucleic Acids Res. 32, D208-D210
 (2004). Ehrenmann F., Kaas Q., Lefranc M.-P. Nucleic Acids Res. 38, D301-D307 (2010).

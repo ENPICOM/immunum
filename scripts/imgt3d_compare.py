@@ -11,7 +11,7 @@ tool numbers nothing) to .cache/imgt3d/predictions/<tool>.tsv. Tools: immunum, a
 (0.3.8.6.2, the last GPL release) and gracer (database built with
 `gracer db build --preset vertebrate --preset tcr`).
 
-`report` compares every tool with IMGT per chain, input and split, and groups the residues where
+`report` compares every tool with IMGT per chain and input, and groups the residues where
 IMGT disagrees with the tools into patterns for review: the IMGT label against the label most tools
 agree on.
 """
@@ -167,23 +167,23 @@ def report(min_tools: int) -> None:
     tools = list(preds)
     print(f"tools: {', '.join(tools)}\n")
 
-    # Per tool, chain, input and split: share of domains with every residue as IMGT, and of residues
-    print("| tool | chain | input | split | domains | all as IMGT | residues as IMGT |")
-    print("|---|---|---|---|---:|---:|---:|")
+    # Per tool, chain and input: share of domains with every residue as IMGT, and of residues
+    print("| tool | chain | input | domains | all as IMGT | residues as IMGT |")
+    print("|---|---|---|---:|---:|---:|")
     for tool in tools:
         stats = defaultdict(lambda: [0, 0, 0, 0])
         for (id_, kind), labels in preds[tool].items():
             r = rows[id_]
             truth = r["numbering"].split(" ")
             same = sum(a == b for a, b in zip(labels, truth))
-            s = stats[(r["chain"], kind, r["split"])]
+            s = stats[(r["chain"], kind)]
             s[0] += 1
             s[1] += same == len(truth)
             s[2] += len(truth)
             s[3] += same
-        for (chain, kind, split), (n, perfect, res, same) in sorted(stats.items()):
+        for (chain, kind), (n, perfect, res, same) in sorted(stats.items()):
             print(
-                f"| {tool} | {chain} | {kind} | {split} | {n} | {perfect / n:.1%} | {same / res:.2%} |"
+                f"| {tool} | {chain} | {kind} | {n} | {perfect / n:.1%} | {same / res:.2%} |"
             )
 
     # On the domain input, residues where IMGT is outvoted by every tool (candidate IMGT errors or

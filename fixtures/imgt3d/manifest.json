@@ -28,20 +28,13 @@
     "structure ends inside CDR3": 80
   },
   "kept": {
-    "A_dev": 131,
-    "A_test": 127,
-    "B_dev": 122,
-    "B_test": 145,
-    "D_dev": 6,
-    "D_test": 6,
-    "G_dev": 2,
-    "G_test": 3,
-    "H_dev": 1545,
-    "H_test": 1516,
-    "K_dev": 1068,
-    "K_test": 1031,
-    "L_dev": 347,
-    "L_test": 323
+    "A": 258,
+    "B": 267,
+    "D": 12,
+    "G": 5,
+    "H": 3061,
+    "K": 2099,
+    "L": 670
   },
   "corrected": {
     "cdr12_insertion_order": 11,

@@ -19,7 +19,7 @@ uv run --no-sync python -m scripts.generate_consensus
 Builds the IMGT-numbering reference set in `fixtures/imgt3d/` from IMGT/3Dstructure-DB, IMGT's own numbering of
 the IG and TR structures in the PDB. It downloads IMGT's numbering files, the PDB SEQRES sequences and each
 chain's source organism into `.cache/imgt3d/`, keeps every V domain that IMGT numbers completely and that sits
-in one piece in its chain's SEQRES sequence, and splits the unique domains into dev and test halves by CDR3.
+in one piece in its chain's SEQRES sequence, and keeps one copy of each unique domain.
 The inputs' checksums and the number of domains dropped for each reason are written to `manifest.json`.
 
 ```bash
@@ -30,7 +30,7 @@ uv run --no-sync python -m scripts.generate_imgt3d_fixtures
 
 Numbers the `fixtures/imgt3d/` reference set with immunum, ANARCI, AntPack and GRACER, and reports where each
 differs from IMGT. `predict` runs one tool (the others need their own environment); `report` prints accuracy
-per chain, input and split, plus the residues where every tool disagrees with IMGT and those where only
+per chain and input, plus the residues where every tool disagrees with IMGT and those where only
 immunum does.
 
 ```bash
