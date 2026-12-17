@@ -13,11 +13,11 @@ use crate::types::Chain;
 // amino acid penalty is below about -35.
 const NT_BASE_GAP_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
-const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. - 0.01;
+const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
 // A 1-nt indel outside a hotspot costs at least this (a full FR gap). A cheaper cap lets CDR centres,
 // whose gaps are nearly free, pull frameshift repairs away from the homopolymer run.
-const NT_INDEL_PENALTY_CAP: f32 = -12.;
+const NT_INDEL_PENALTY_CAP: f32 = -14.;
 
 // Prevents the homopoly discount making penalty positive
 const NT_INDEL_PENALTY_CAP_AFTER_DISCOUNT: f32 = -4.;
@@ -30,7 +30,7 @@ const NT_FRAMESHIFT_CONFIDENCE_PENALTY: f32 = 1.5;
 
 // If we impute a residue from homopoly run we add fixed bonus to incentivize the aligner.
 // Only applies to 4nt and 5nt quasicodons
-const NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN: f32 = 1.;
+const NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN: f32 = 2.;
 
 /// Default score for unknown amino acids, as in protein mode
 const DEFAULT_SCORE: f32 = -4.0;
