@@ -2,6 +2,7 @@
 
 use crate::annotator::{NumberingResult, SegmentResult};
 use crate::error::SequenceError;
+use crate::nucleotide::{self, Frameshift, FrameshiftKind, Strand};
 use crate::numbering::SEGMENT_NAMES;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
@@ -452,6 +453,348 @@ fn record_to_json(rec: &NumberedRecord, all_domains: bool) -> io::Result<serde_j
         record.extend(fields);
     }
     Ok(record.into())
+}
+
+/// A nucleotide record numbered: its id paired with the numbering of one of its domains
+pub struct NucleotideNumberedRecord {
+    pub id: String,
+    /// Which of the sequence's domains `result` numbers, 0-based, when every domain was numbered
+    pub domain: Option<usize>,
+    pub result: Result<nucleotide::NumberingResult, SequenceError>,
+}
+
+impl NucleotideNumberedRecord {
+    pub fn new(id: String, result: Result<nucleotide::NumberingResult, SequenceError>) -> Self {
+        Self {
+            id,
+            domain: None,
+            result,
+        }
+    }
+    /// This record as the `domain`th domain of its sequence
+    pub fn in_domain(self, domain: usize) -> Self {
+        Self {
+            domain: Some(domain),
+            ..self
+        }
+    }
+}
+
+/// A domain's FR/CDR split from a nucleotide sequence: its bases, its amino acids, and the strand
+/// the bases are on
+pub type NucleotideSegments = (SegmentResult, SegmentResult, Strand);
+
+/// A nucleotide record segmented: its id paired with the FR/CDR split of one of its domains
+pub struct NucleotideSegmentedRecord {
+    pub id: String,
+    /// Which of the sequence's domains `result` splits, 0-based, when every domain was segmented
+    pub domain: Option<usize>,
+    pub result: Result<NucleotideSegments, SequenceError>,
+}
+
+impl NucleotideSegmentedRecord {
+    pub fn new(id: String, result: Result<NucleotideSegments, SequenceError>) -> Self {
+        Self {
+            id,
+            domain: None,
+            result,
+        }
+    }
+    /// This record as the `domain`th domain of its sequence
+    pub fn in_domain(self, domain: usize) -> Self {
+        Self {
+            domain: Some(domain),
+            ..self
+        }
+    }
+}
+
+// The TSV columns of a numbered nucleotide residue after protein mode's `residue`
+const NUCLEOTIDE_RESIDUE_COLUMNS: [&str; 5] = [
+    "codon_start",
+    "codon_end",
+    "frameshift",
+    "strand",
+    "is_productive",
+];
+
+fn strand_name(strand: Strand) -> &'static str {
+    match strand {
+        Strand::Forward => "forward",
+        Strand::Reverse => "reverse",
+    }
+}
+
+// A frameshift's kind and how many bases the read gained or lost there
+fn frameshift_kind(frameshift: &Frameshift) -> (&'static str, u8) {
+    match frameshift.kind {
+        FrameshiftKind::Insertion(length) => ("insertion", length),
+        FrameshiftKind::Deletion(length) => ("deletion", length),
+    }
+}
+
+impl OutputFormat {
+    /// Write format header (e.g. TSV column names, JSON array opening) for numbered nucleotide
+    /// records. With `all_domains`, records carry the index of the domain they number.
+    pub fn write_nucleotide_header(
+        &self,
+        writer: &mut impl Write,
+        all_domains: bool,
+    ) -> io::Result<()> {
+        match self {
+            Self::Tsv => {
+                write_tsv_id_header(writer, all_domains)?;
+                write!(writer, "\tchain\tscheme\tconfidence\tposition\tresidue")?;
+                for name in NUCLEOTIDE_RESIDUE_COLUMNS {
+                    write!(writer, "\t{name}")?;
+                }
+                writeln!(writer, "\terror\terror_kind")
+            }
+            Self::Json => writeln!(writer, "["),
+            Self::Jsonl => Ok(()),
+        }
+    }
+
+    /// Write a single numbered nucleotide record: in TSV, one row per numbered codon. With
+    /// `all_domains`, it carries the index of the domain it numbers.
+    pub fn write_nucleotide_record(
+        &self,
+        writer: &mut impl Write,
+        record: &NucleotideNumberedRecord,
+        index: usize,
+        all_domains: bool,
+    ) -> io::Result<()> {
+        match self {
+            Self::Tsv => write_nucleotide_tsv_record(writer, record, all_domains),
+            _ => self.write_json_record(
+                writer,
+                &nucleotide_record_to_json(record, all_domains),
+                index,
+            ),
+        }
+    }
+
+    /// Write format header (e.g. TSV column names, JSON array opening) for segmented nucleotide
+    /// records. With `all_domains`, records carry the index of the domain they split.
+    pub fn write_nucleotide_segment_header(
+        &self,
+        writer: &mut impl Write,
+        all_domains: bool,
+    ) -> io::Result<()> {
+        match self {
+            Self::Tsv => {
+                write_tsv_id_header(writer, all_domains)?;
+                for name in SEGMENT_NAMES {
+                    write!(writer, "\t{name}")?;
+                }
+                for name in translated_segment_names() {
+                    write!(writer, "\t{name}_aa")?;
+                }
+                writeln!(writer, "\tstrand\terror\terror_kind")
+            }
+            Self::Json => writeln!(writer, "["),
+            Self::Jsonl => Ok(()),
+        }
+    }
+
+    /// Write a single segmented nucleotide record, one TSV row per record. With `all_domains`, it
+    /// carries the index of the domain it splits.
+    pub fn write_nucleotide_segment_record(
+        &self,
+        writer: &mut impl Write,
+        record: &NucleotideSegmentedRecord,
+        index: usize,
+        all_domains: bool,
+    ) -> io::Result<()> {
+        match self {
+            Self::Tsv => {
+                write_tsv_id(writer, &record.id, record.domain, all_domains)?;
+                match &record.result {
+                    Ok((bases, amino_acids, strand)) => {
+                        for (_, segment) in bases.regions() {
+                            write!(writer, "\t{segment}")?;
+                        }
+                        for (_, segment) in translated_regions(amino_acids) {
+                            write!(writer, "\t{segment}")?;
+                        }
+                        writeln!(writer, "\t{}\t\t", strand_name(*strand))
+                    }
+                    Err(e) => {
+                        for _ in SEGMENT_NAMES.iter().chain(translated_segment_names()) {
+                            write!(writer, "\t")?;
+                        }
+                        writeln!(writer, "\t\t{e}\t{}", e.kind())
+                    }
+                }
+            }
+            _ => self.write_json_record(
+                writer,
+                &nucleotide_segments_to_json(record, all_domains),
+                index,
+            ),
+        }
+    }
+}
+
+// The regions that have amino acids: all but the prefix and postfix, whose bases aren't translated
+fn translated_segment_names() -> impl Iterator<Item = &'static &'static str> {
+    SEGMENT_NAMES[1..SEGMENT_NAMES.len() - 1].iter()
+}
+
+fn translated_regions(segments: &SegmentResult) -> impl Iterator<Item = (&'static str, &str)> {
+    let regions = segments.regions();
+    regions.into_iter().skip(1).take(regions.len() - 2)
+}
+
+fn write_nucleotide_tsv_record(
+    writer: &mut impl Write,
+    rec: &NucleotideNumberedRecord,
+    all_domains: bool,
+) -> io::Result<()> {
+    match &rec.result {
+        Ok(result) => {
+            let strand = strand_name(result.strand);
+            for (idx, ((pos, residue), codon)) in
+                result.residues().zip(&result.codon_spans).enumerate()
+            {
+                let frameshift = match result.frameshifts.iter().find(|f| f.idx == idx) {
+                    Some(frameshift) => {
+                        let (kind, length) = frameshift_kind(frameshift);
+                        format!("{kind} {length}")
+                    }
+                    None => String::new(),
+                };
+                write_tsv_id(writer, &rec.id, rec.domain, all_domains)?;
+                writeln!(
+                    writer,
+                    "\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t\t",
+                    result.chain,
+                    result.scheme,
+                    result.confidence,
+                    pos,
+                    residue,
+                    codon.start,
+                    codon.end,
+                    frameshift,
+                    strand,
+                    result.is_productive,
+                )?;
+            }
+        }
+        Err(e) => {
+            write_tsv_id(writer, &rec.id, rec.domain, all_domains)?;
+            write!(writer, "\t\t\t\t\t")?;
+            for _ in NUCLEOTIDE_RESIDUE_COLUMNS {
+                write!(writer, "\t")?;
+            }
+            writeln!(writer, "\t{e}\t{}", e.kind())?;
+        }
+    }
+    Ok(())
+}
+
+// The same fields, in the same order, as Python's `NucleotideAnnotator.number` gives
+fn nucleotide_record_to_json(
+    rec: &NucleotideNumberedRecord,
+    all_domains: bool,
+) -> serde_json::Value {
+    let mut record = json_id(&rec.id, rec.domain, all_domains);
+    let fields = match &rec.result {
+        Ok(result) => {
+            let numbering: serde_json::Map<String, serde_json::Value> = result
+                .residues()
+                .map(|(pos, residue)| (pos.to_string(), residue.to_string().into()))
+                .collect();
+            let codon_spans: serde_json::Map<String, serde_json::Value> = result
+                .positions
+                .iter()
+                .zip(&result.codon_spans)
+                .map(|(pos, codon)| (pos.to_string(), serde_json::json!([codon.start, codon.end])))
+                .collect();
+            let frameshifts: Vec<serde_json::Value> = result
+                .frameshifts
+                .iter()
+                .map(|frameshift| {
+                    let (kind, length) = frameshift_kind(frameshift);
+                    serde_json::json!({
+                        "position": result.positions[frameshift.idx].to_string(),
+                        "kind": kind,
+                        "length": length,
+                        "imputed": frameshift.imputed,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "chain": result.chain.to_string(),
+                "scheme": result.scheme.to_string(),
+                "confidence": result.confidence,
+                "numbering": numbering,
+                "query_start": result.query_start,
+                "query_end": result.query_end,
+                "strand": strand_name(result.strand),
+                "codon_spans": codon_spans,
+                "frameshifts": frameshifts,
+                "translated": result.translated,
+                "is_productive": result.is_productive,
+                "error": null,
+                "error_kind": null,
+            })
+        }
+        Err(e) => serde_json::json!({
+            "chain": null,
+            "scheme": null,
+            "confidence": null,
+            "numbering": null,
+            "query_start": null,
+            "query_end": null,
+            "strand": null,
+            "codon_spans": null,
+            "frameshifts": null,
+            "translated": null,
+            "is_productive": null,
+            "error": e.to_string(),
+            "error_kind": e.kind(),
+        }),
+    };
+    if let serde_json::Value::Object(fields) = fields {
+        record.extend(fields);
+    }
+    record.into()
+}
+
+// The bases and the amino acids, each an object of regions, as the Polars plugin gives them
+fn nucleotide_segments_to_json(
+    rec: &NucleotideSegmentedRecord,
+    all_domains: bool,
+) -> serde_json::Value {
+    let regions = |segments: &SegmentResult| -> serde_json::Map<String, serde_json::Value> {
+        segments
+            .regions()
+            .into_iter()
+            .map(|(name, segment)| (name.to_string(), segment.into()))
+            .collect()
+    };
+    let mut record = json_id(&rec.id, rec.domain, all_domains);
+    let fields = match &rec.result {
+        Ok((bases, amino_acids, strand)) => serde_json::json!({
+            "bases": regions(bases),
+            "amino_acids": regions(amino_acids),
+            "strand": strand_name(*strand),
+            "error": null,
+            "error_kind": null,
+        }),
+        Err(e) => serde_json::json!({
+            "bases": null,
+            "amino_acids": null,
+            "strand": null,
+            "error": e.to_string(),
+            "error_kind": e.kind(),
+        }),
+    };
+    if let serde_json::Value::Object(fields) = fields {
+        record.extend(fields);
+    }
+    record.into()
 }
 
 #[cfg(test)]

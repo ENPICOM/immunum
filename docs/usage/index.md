@@ -14,11 +14,11 @@ a result with `error` set rather than stopping the batch; see [Errors](errors.md
 
 | Guide | For |
 |---|---|
-| [Command line](cli.md) | FASTA or plain-text files, shell pipelines; TSV and JSON output |
+| [Command line](cli.md) | FASTA or plain-text files, shell pipelines; TSV and JSON output; `--nucleotide` for nucleotide reads (experimental) |
 | [Python](python.md) | `immunum.Annotator`, one sequence at a time; `immunum.NucleotideAnnotator` for nucleotide reads (experimental) |
 | [Polars](polars.md) | `immunum.polars`, large datasets inside Polars queries; `number_nucleotide` and its siblings for nucleotide reads (experimental) |
 | [JavaScript](javascript.md) | The npm package for Node.js; `NucleotideAnnotator` for nucleotide reads (experimental) |
-| [Rust](rust.md) | The `immunum` crate |
+| [Rust](rust.md) | The `immunum` crate; `immunum::nucleotide` for nucleotide reads (experimental) |
 | [Errors](errors.md) | What every interface raises or returns when something goes wrong |
 | [Upgrading to 2.0](upgrading.md) | What can break when coming from 1.x |
 

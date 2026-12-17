@@ -1,6 +1,6 @@
 # Command line
 
-The `immunum` command numbers sequences and splits them into framework and CDR regions, reading FASTA, plain text or a single sequence and writing TSV, JSON or JSON Lines.
+The `immunum` command numbers sequences and splits them into framework and CDR regions, reading FASTA, plain text or a single sequence and writing TSV, JSON or JSON Lines. It takes amino acid sequences, or with `--nucleotide` DNA or RNA reads (experimental; see [Nucleotide sequences](#nucleotide-sequences-experimental)).
 
 ## Installing
 
@@ -32,6 +32,9 @@ Both commands take the same options.
 | `-f`, `--format` | `tsv`, `json`, `jsonl` | `tsv` |
 | `--min-confidence` | Number in [0, 1]. A sequence whose alignment confidence is below it gets an error record with `error_kind` `low_confidence` | `0.5` |
 | `--all-domains` | Flag. Number or segment every variable domain in each sequence (for example both domains of an scFv), one record per domain, with a 0-based `domain` column or field. With `segment`, every residue lands in exactly one domain's regions. A sequence without a domain gets one error record | off |
+| `-n`, `--nucleotide` | Flag. Read the sequences as DNA or RNA and number them codon by codon, on both strands, repairing frameshifts. Changes the output; see [Nucleotide sequences](#nucleotide-sequences-experimental) | off |
+| `--no-repair` | Flag, with `--nucleotide` only. Read every codon as three bases, without repairing frameshifts | off |
+| `--forward-only` | Flag, with `--nucleotide` only. Align only the sequence as given, not its reverse complement | off |
 
 ## Input
 
@@ -152,6 +155,66 @@ scfv1	1	QQYEF
 
 See [Multiple domains](../concepts.md#multiple-domains).
 
+## Nucleotide sequences (experimental)
+
+`--nucleotide` (`-n`) reads each sequence as DNA or RNA, with the same chains, scheme and minimum confidence. A read is aligned codon by codon, both as given and as its reverse complement, and frameshifts are repaired as it aligns, so a read with a lost or extra base gets the positions its protein would get. `--forward-only` aligns only the read as given; `--no-repair` reads every codon as three bases.
+
+A read must be 90 to 30,000 bases of A, C, G, T, U and N, upper or lower case; anything else gets an `invalid_sequence` error record. Input is read as for amino acids.
+
+### number
+
+TSV has one row per numbered codon. The first six columns are as for amino acids, so `position` is still `$5` in awk; five columns follow `residue`:
+
+| # | Column | Content |
+| --- | --- | --- |
+| 1–6 | `sequence_id` … `residue` | as for amino acids; `residue` is the codon's amino acid, `X` where a frameshift left it unknown |
+| 7 | `codon_start` | index of the codon's first base, 0-based, on the read's `strand` |
+| 8 | `codon_end` | index after the codon's last base (end exclusive), on `strand` |
+| 9 | `frameshift` | empty, or the frameshift repaired at this codon: `insertion` or `deletion` and how many bases the read gained or lost, such as `deletion 1` |
+| 10 | `strand` | `forward` for the read as given, `reverse` for its reverse complement |
+| 11 | `is_productive` | `false` if the domain has a frameshift or a stop codon |
+| 12 | `error` | empty, or the error message |
+| 13 | `error_kind` | empty, or the error kind |
+
+A codon is 3 bases long, or 1, 2, 4 or 5 where a frameshift was repaired. On the reverse strand, `codon_start` and `codon_end` index the reverse complement.
+
+```text
+$ immunum number -n reads.fasta | head -3
+sequence_id	chain	scheme	confidence	position	residue	codon_start	codon_end	frameshift	strand	is_productive	error	error_kind
+heavy	H	IMGT	0.9331	1	E	0	3		forward	true
+heavy	H	IMGT	0.9331	2	V	3	6		forward	true
+
+$ immunum number -n reads.fasta | awk -F'\t' 'NR==1 || $9!=""'
+sequence_id	chain	scheme	confidence	position	residue	codon_start	codon_end	frameshift	strand	is_productive	error	error_kind
+heavy_lost_base	H	IMGT	0.9073	81	X	216	218	deletion 1	forward	false
+```
+
+JSON and JSONL records have the fields of Python's `NucleotideAnnotator.number`: those for amino acids, then `strand`, `codon_spans` (each position's codon as `[start, end]`, end exclusive), `frameshifts` (each with its `position`, `kind`, `length`, and `imputed`, true when its amino acid is a best guess rather than `X`), `translated` (the domain's amino acids) and `is_productive`. `query_start` and `query_end` are base indexes on `strand`.
+
+```text
+$ immunum number -n -f jsonl reads.fasta | tail -1
+{"sequence_id":"heavy_lost_base","chain":"H","scheme":"IMGT","confidence":0.9073182344436646,"numbering":{"1":"E","2":"V","3":"Q",…},"query_start":0,"query_end":376,"strand":"forward","codon_spans":{"1":[0,3],"2":[3,6],"3":[6,9],…},"frameshifts":[{"position":"81","kind":"deletion","length":1,"imputed":false}],"translated":"EVQLLESGGGLVQPGGSLRLSCAASGFTFSSYAMSWVRQAPGKGLEWVSAISGSGGSTYYADSVKGRFTISRXNSKNTLYLQMNSLRAEDTAVYYCAKGHDYVWGSYAYTRTIDYWGQGTLVTVSS","is_productive":false,"error":null,"error_kind":null}
+```
+
+### segment
+
+`segment` gives each region twice: its bases, then its amino acids. The bases are on `strand`, and the regions in order join back into the read on that strand. The bases before and after the domain aren't translated, so only the bases have a `prefix` and `postfix`.
+
+TSV columns, in order: `sequence_id`, `prefix`, `fr1` … `fr4`, `postfix` (bases), `fr1_aa` … `fr4_aa` (amino acids), `strand`, `error`, `error_kind`. JSON has `bases` and `amino_acids`, each an object of all nine regions (the amino acids' `prefix` and `postfix` are empty), then `strand`; an error record has them `null`.
+
+```text
+$ immunum segment -n reads.fasta | cut -f1,8,16,18
+sequence_id	cdr3	cdr3_aa	strand
+heavy	GCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTAC	AKGHDYVWGSYAYTRTIDY	forward
+heavy_lost_base	GCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTAC	AKGHDYVWGSYAYTRTIDY	forward
+
+$ immunum segment -n -f json reads.fasta | jq -r '.[] | [.sequence_id, .amino_acids.cdr3] | @tsv'
+heavy	AKGHDYVWGSYAYTRTIDY
+heavy_lost_base	AKGHDYVWGSYAYTRTIDY
+```
+
+`--all-domains` works as for amino acids, inserting the `domain` column or field; every domain of a read is on the same strand.
+
 ## Exit status
 
 | Status | When | stderr |
@@ -159,7 +222,7 @@ See [Multiple domains](../concepts.md#multiple-domains).
 | 0 | Success, **even if some sequences failed**: they get error records | `warning: N of M sequences had errors; see the error and error_kind columns` when any failed |
 | 0 | The reader closed the pipe early, as in `immunum number seqs.fasta \| head` | nothing |
 | 1 | Setup or input error: unknown scheme, chain or format, `--min-confidence` outside [0, 1], missing input file, output file can't be created, no input | `error: …`, for example `error: unknown chain 'q' (options: …)` |
-| 2 | Usage error: unknown option, invalid option value (such as `--min-confidence x`) | clap's usage message |
+| 2 | Usage error: unknown option, invalid option value (such as `--min-confidence x`), `--no-repair` or `--forward-only` without `--nucleotide` | clap's usage message |
 
 To detect failed sequences, check the `error_kind` column or field, not the exit status.
 
@@ -199,6 +262,15 @@ immunum number -c all sequences.fasta | awk -F'\t' 'NR==1 || $2=="H"'
 
 # CDR3 of each sequence with jq
 immunum segment -f json sequences.fasta | jq -r '.[] | [.sequence_id, .cdr3] | @tsv'
+
+# Nucleotide reads: the codons where a frameshift was repaired
+immunum number -n reads.fasta | awk -F'\t' 'NR==1 || $9!=""'
+
+# Nucleotide reads: CDR3 bases and amino acids of each read
+immunum segment -n reads.fasta | cut -f1,8,16
+
+# Nucleotide reads known to be on the forward strand, every codon three bases
+immunum number -n --forward-only --no-repair reads.fasta
 ```
 
 ## Errors
