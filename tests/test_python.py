@@ -1,12 +1,16 @@
+import csv
 import immunum
 import json
 import pytest
 import pickle
+import rtoml
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # The errors every interface reports, with their kinds and messages
 ERROR_CASES = json.loads((Path(__file__).parent / "error_cases.json").read_text())
+ROOT = Path(__file__).parent.parent
 
 
 ALL_CHAINS = ["IGH", "IGK", "IGL", "TRA", "TRB", "TRG", "TRD"]
@@ -534,3 +538,57 @@ class TestErrorCases:
     def test_a_domain_error_numbers_fine_on_its_own(self, case, method):
         annotator = immunum.Annotator(case["chains"], case["scheme"])
         assert getattr(annotator, method)(case["sequence"]).error is None
+
+
+def numbering_within(annotator, sequence: str, span: range) -> list[str | None]:
+    """The position given to each residue of `span` in `sequence`, from the domain found there that
+    overlaps `span` most; None where a residue is left unnumbered."""
+    labels: list[str | None] = [None] * len(span)
+
+    def overlap(d) -> int:
+        return max(0, min(d.query_end + 1, span.stop) - max(d.query_start, span.start))
+
+    domains = [
+        d for d in annotator.number_domains(sequence) if d.error is None and overlap(d)
+    ]
+    if domains:
+        best = max(domains, key=overlap)
+        for k, position in enumerate(best.numbering):
+            if best.query_start + k in span:
+                labels[best.query_start + k - span.start] = position
+    return labels
+
+
+@pytest.mark.slow
+def test_imgt3d_accuracy_does_not_drop():
+    """Domains numbered exactly as IMGT/3Dstructure-DB, per input and chain, scored as the benchmark
+    binary scores them, stay at least at what BENCHMARKS.toml records."""
+    annotators: dict[str, immunum.Annotator] = {}
+    total: Counter = Counter()
+    perfect: Counter = Counter()
+    with (ROOT / "fixtures" / "imgt3d" / "domains.tsv").open() as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            chain = row["chain"]
+            annotator = annotators.setdefault(
+                chain, immunum.Annotator([chain], "IMGT", min_confidence=0.0)
+            )
+            expected = row["numbering"].split(" ")
+            start = int(row["domain_start"])
+            for kind, sequence, offset in (
+                ("domain", row["domain_seq"], 0),
+                ("full", row["full_seq"], start),
+            ):
+                span = range(offset, offset + len(expected))
+                total[(kind, chain)] += 1
+                perfect[(kind, chain)] += (
+                    numbering_within(annotator, sequence, span) == expected
+                )
+
+    recorded = rtoml.load(ROOT / "BENCHMARKS.toml")["imgt3d"]
+    dropped = {
+        f"{kind}.{chain}": (pct, recorded[kind][chain]["perfect_pct"])
+        for (kind, chain), n in total.items()
+        if (pct := round(100 * perfect[(kind, chain)] / n, 2))
+        < recorded[kind][chain]["perfect_pct"]
+    }
+    assert not dropped, f"(now, recorded) perfect_pct: {dropped}"

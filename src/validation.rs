@@ -1,10 +1,11 @@
 //! Validation against numbered test data
 
-use crate::annotator::Annotator;
+use crate::annotator::{Annotator, NumberingResult};
 use crate::error::Result;
 use crate::types::{Chain, Position, Scheme};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 
 /// A single validation entry with expected numbering
@@ -245,6 +246,116 @@ pub fn validate_entry(
         mismatches,
         alignment_confidence: result.confidence,
     })
+}
+
+/// The IMGT/3Dstructure-DB reference set, built by `scripts/generate_imgt3d_fixtures.py`
+pub const IMGT3D_DOMAINS: &str = "fixtures/imgt3d/domains.tsv";
+
+/// What each IMGT/3Dstructure-DB domain is numbered from: the domain alone, or its chain's full
+/// SEQRES sequence with tags and constant domains
+pub const IMGT3D_INPUTS: [&str; 2] = ["domain", "full"];
+
+/// Number every domain of the IMGT/3Dstructure-DB reference set at `path` from each of
+/// [`IMGT3D_INPUTS`] and compare it with IMGT's numbering, residue by residue. Each domain is numbered
+/// as its own chain type with no confidence cut-off; in a full chain, the domain immunum finds that
+/// overlaps it most is scored. A residue immunum leaves unnumbered counts as wrong. Returns the
+/// metrics of each input, one per chain.
+pub fn validate_imgt3d(
+    path: &str,
+) -> Result<Vec<(&'static str, Vec<ChainMetrics>)>, ValidationError> {
+    let content = fs::read_to_string(path).map_err(|e| format!("failed to read {path}: {e}"))?;
+    let mut lines = content.lines();
+    let header: Vec<&str> = lines.next().ok_or("empty TSV file")?.split('\t').collect();
+    let column = |name: &str| {
+        header
+            .iter()
+            .position(|h| *h == name)
+            .ok_or_else(|| format!("{path}: no `{name}` column"))
+    };
+    let (chain_col, start_col) = (column("chain")?, column("domain_start")?);
+    let (domain_col, full_col) = (column("domain_seq")?, column("full_seq")?);
+    let numbering_col = column("numbering")?;
+
+    // Per chain type, its annotator and the metrics of each input
+    let mut by_chain: BTreeMap<String, (Annotator, [ChainMetrics; 2])> = BTreeMap::new();
+    for line in lines {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() != header.len() {
+            return Err(format!("{path}: row with {} fields: {line}", fields.len()).into());
+        }
+        let chain: Chain = fields[chain_col].parse()?;
+        let start: usize = fields[start_col].parse()?;
+        let domain = fields[domain_col];
+        let expected = fields[numbering_col]
+            .split(' ')
+            .map(str::parse)
+            .collect::<Result<Vec<Position>>>()?;
+
+        let key = chain.to_string();
+        if !by_chain.contains_key(&key) {
+            let annotator = Annotator::new(&[chain], Scheme::IMGT, Some(0.0))?;
+            let metrics = || ChainMetrics::new(chain, Scheme::IMGT, path.to_string());
+            by_chain.insert(key.clone(), (annotator, [metrics(), metrics()]));
+        }
+        let (annotator, metrics) = by_chain.get_mut(&key).expect("inserted above");
+        let inputs = [(domain, 0), (fields[full_col], start)];
+        for ((sequence, offset), m) in inputs.into_iter().zip(metrics.iter_mut()) {
+            let got = numbering_within(annotator, sequence, offset..offset + domain.len());
+            let correct = got
+                .iter()
+                .zip(&expected)
+                .filter(|(got, expected)| got.as_ref() == Some(*expected))
+                .count();
+            m.total_sequences += 1;
+            m.perfect_sequences += usize::from(correct == expected.len());
+            m.total_positions += expected.len();
+            m.correct_positions += correct;
+        }
+    }
+
+    Ok(IMGT3D_INPUTS
+        .iter()
+        .enumerate()
+        .map(|(i, input)| {
+            (
+                *input,
+                by_chain.values().map(|(_, m)| m[i].clone()).collect(),
+            )
+        })
+        .collect())
+}
+
+/// The position immunum gives each residue of `span` in `sequence`, from the domain it finds there
+/// that overlaps `span` most; `None` for a residue it leaves unnumbered.
+fn numbering_within(
+    annotator: &Annotator,
+    sequence: &str,
+    span: Range<usize>,
+) -> Vec<Option<Position>> {
+    let mut out = vec![None; span.len()];
+    let Ok(domains) = annotator.number_domains(sequence) else {
+        return out;
+    };
+    let overlap = |d: &NumberingResult| {
+        (d.query_end + 1)
+            .min(span.end)
+            .saturating_sub(d.query_start.max(span.start))
+    };
+    // On a tie, the first domain (max_by_key keeps the last, so search from the end)
+    if let Some(d) = domains
+        .iter()
+        .rev()
+        .filter(|d| overlap(d) > 0)
+        .max_by_key(|d| overlap(d))
+    {
+        for (k, position) in d.positions.iter().enumerate() {
+            let q = d.query_start + k;
+            if span.contains(&q) {
+                out[q - span.start] = Some(*position);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

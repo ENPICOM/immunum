@@ -2,7 +2,9 @@
 
 use chrono::Local;
 use immunum::types::{Chain, Scheme};
-use immunum::validation::{validate_chain_with_scheme, ChainMetrics};
+use immunum::validation::{
+    validate_chain_with_scheme, validate_imgt3d, ChainMetrics, IMGT3D_DOMAINS,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -24,6 +26,9 @@ struct BenchmarkReport {
     chothia: BTreeMap<String, ChainEntry>,
     #[serde(default)]
     aho: BTreeMap<String, ChainEntry>,
+    /// IMGT numbering against the IMGT/3Dstructure-DB reference set, per input, then per chain
+    #[serde(default)]
+    imgt3d: BTreeMap<String, BTreeMap<String, ChainEntry>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -95,6 +100,10 @@ fn main() {
     let martin_metrics = collect_metrics(&martin_chains, Scheme::Martin);
     let chothia_metrics = collect_metrics(&chothia_chains, Scheme::Chothia);
     let aho_metrics = collect_metrics(&aho_chains, Scheme::Aho);
+    let imgt3d_metrics = validate_imgt3d(IMGT3D_DOMAINS).unwrap_or_else(|e| {
+        eprintln!("Error validating {IMGT3D_DOMAINS}: {e}");
+        Vec::new()
+    });
 
     let end_time = Local::now();
     let elapsed = end_time.signed_duration_since(start_time);
@@ -108,6 +117,10 @@ fn main() {
         martin: metrics_to_map(&martin_metrics),
         chothia: metrics_to_map(&chothia_metrics),
         aho: metrics_to_map(&aho_metrics),
+        imgt3d: imgt3d_metrics
+            .iter()
+            .map(|(input, metrics)| (input.to_string(), metrics_to_map(metrics)))
+            .collect(),
     };
 
     // Print comparison to terminal
@@ -124,6 +137,13 @@ fn main() {
         previous.as_ref().map(|p| &p.chothia),
     );
     print_comparison(&aho_metrics, "AHo", previous.as_ref().map(|p| &p.aho));
+    for (input, metrics) in &imgt3d_metrics {
+        print_comparison(
+            metrics,
+            &format!("IMGT/3Dstructure-DB, {input} input"),
+            previous.as_ref().and_then(|p| p.imgt3d.get(*input)),
+        );
+    }
 
     // Write TOML
     let toml_str = toml::to_string_pretty(&report).expect("Failed to serialize TOML");

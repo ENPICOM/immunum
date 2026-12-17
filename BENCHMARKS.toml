@@ -1,5 +1,5 @@
-last_updated = "2026-11-05"
-execution_time_secs = 1.87
+last_updated = "2026-12-17"
+execution_time_secs = 2.95
 
 [imgt.A]
 total_sequences = 865
@@ -114,3 +114,87 @@ total_sequences = 381
 perfect_sequences = 378
 perfect_pct = 99.21
 overall_accuracy = 99.99
+
+[imgt3d.domain.A]
+total_sequences = 258
+perfect_sequences = 211
+perfect_pct = 81.78
+overall_accuracy = 99.01
+
+[imgt3d.domain.B]
+total_sequences = 267
+perfect_sequences = 262
+perfect_pct = 98.13
+overall_accuracy = 99.8
+
+[imgt3d.domain.D]
+total_sequences = 12
+perfect_sequences = 10
+perfect_pct = 83.33
+overall_accuracy = 97.99
+
+[imgt3d.domain.G]
+total_sequences = 5
+perfect_sequences = 5
+perfect_pct = 100.0
+overall_accuracy = 100.0
+
+[imgt3d.domain.H]
+total_sequences = 3061
+perfect_sequences = 2962
+perfect_pct = 96.77
+overall_accuracy = 99.7
+
+[imgt3d.domain.K]
+total_sequences = 2099
+perfect_sequences = 2092
+perfect_pct = 99.67
+overall_accuracy = 99.97
+
+[imgt3d.domain.L]
+total_sequences = 670
+perfect_sequences = 641
+perfect_pct = 95.67
+overall_accuracy = 99.72
+
+[imgt3d.full.A]
+total_sequences = 258
+perfect_sequences = 196
+perfect_pct = 75.97
+overall_accuracy = 98.86
+
+[imgt3d.full.B]
+total_sequences = 267
+perfect_sequences = 220
+perfect_pct = 82.4
+overall_accuracy = 99.66
+
+[imgt3d.full.D]
+total_sequences = 12
+perfect_sequences = 10
+perfect_pct = 83.33
+overall_accuracy = 97.99
+
+[imgt3d.full.G]
+total_sequences = 5
+perfect_sequences = 5
+perfect_pct = 100.0
+overall_accuracy = 100.0
+
+[imgt3d.full.H]
+total_sequences = 3061
+perfect_sequences = 2961
+perfect_pct = 96.73
+overall_accuracy = 99.68
+
+[imgt3d.full.K]
+total_sequences = 2099
+perfect_sequences = 2083
+perfect_pct = 99.24
+overall_accuracy = 99.96
+
+[imgt3d.full.L]
+total_sequences = 670
+perfect_sequences = 633
+perfect_pct = 94.48
+overall_accuracy = 99.71
