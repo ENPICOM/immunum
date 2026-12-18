@@ -13,6 +13,14 @@ thread_local! {
     static DIR_SCORES: RefCell<Vec<(f32, Direction)>> = RefCell::new(Vec::with_capacity(7));
 }
 
+enum CodonType {
+    Nt3,
+    Nt1,
+    Nt2,
+    Nt4,
+    Nt5,
+}
+
 /// Direction in the alignment traceback matrix
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -303,6 +311,18 @@ pub fn align(
     matrix: &ScoringMatrix,
     align_buffer: Option<&mut AlignBuffer>,
 ) -> Alignment {
+    if repair_frameshifts {
+        align_internal::<5>(query, matrix, align_buffer)
+    } else {
+        align_internal::<1>(query, matrix, align_buffer)
+    }
+}
+
+fn align_internal<const CODONS: usize>(
+    query: &str,
+    matrix: &ScoringMatrix,
+    align_buffer: Option<&mut AlignBuffer>,
+) -> Alignment {
     let positions: &[PositionScores] = matrix.positions.as_slice();
     let query_bytes = query.as_bytes();
     let query_len = query_bytes.len();
@@ -325,7 +345,7 @@ pub fn align(
     let dp_scores = &mut buf.dp_scores[..total];
     let dp_traceback = &mut buf.dp_traceback[..total];
 
-    // Initialize first second and third row: all zeros for scores, gaps in query are free (semi-global)
+    // Initialize first, second and third row: all zeros for scores, gaps in query are free (semi-global)
     dp_scores[0] = 0.0;
     dp_traceback[0] = Direction::Match.as_u8();
     for j in 1..stride {
@@ -343,7 +363,11 @@ pub fn align(
         dp_traceback[i * stride] = Direction::GapInConsensus.as_u8();
     }
 
-    let homopoly_run_mask = build_homopoly_mask(query);
+    let homopoly_run_mask_opt: Option<Vec<HomopolyRun>> = if CODONS == 5 {
+        Some(build_homopoly_mask(query))
+    } else {
+        None
+    };
 
     // Track per-row maximum score and its column index during the fill.
     // This enables true semi-global alignment with free end gaps on all four ends:
@@ -354,26 +378,59 @@ pub fn align(
     let mut row_max_score = vec![f32::NEG_INFINITY; query_len + 1];
     let mut row_best_column = vec![0usize; query_len + 1];
 
+    // Caching for translated codons
+    const NUL: u8 = b'\0';
+    let mut codon_cache = Vec::<[u8; CODONS]>::with_capacity(query_len + 1);
+    codon_cache.extend([[NUL; CODONS], [NUL; CODONS], [NUL; CODONS]]);
+
     // Fill DP matrix
     DIR_SCORES.with_borrow_mut(|dir_scores| {
         for row in 3..=query_len {
             let curr_row = row * stride;
+
+            let aa_3nt = translate_codon(&query_bytes[row - 3..row]);
+            if CODONS == 5 {
+                let homopoly_run_mask = homopoly_run_mask_opt.as_ref().unwrap();
+                let mut entry = [aa_3nt; CODONS];
+                entry[CodonType::Nt1 as usize] = if row > 3 {
+                    translate_quasicodon_1nt(query_bytes, row - 1, homopoly_run_mask)
+                } else {
+                    NUL
+                };
+                entry[CodonType::Nt2 as usize] = if row >= 5 {
+                    translate_quasicodon_2nt(query_bytes, row - 2, homopoly_run_mask)
+                } else {
+                    NUL
+                };
+                entry[CodonType::Nt3 as usize] = aa_3nt;
+                entry[CodonType::Nt4 as usize] = if row >= 7 {
+                    translate_quasicodon_4nt(query_bytes, row - 4, homopoly_run_mask)
+                } else {
+                    NUL
+                };
+                entry[CodonType::Nt5 as usize] = if row >= 8 {
+                    translate_quasicodon_5nt(query_bytes, row - 5, homopoly_run_mask)
+                } else {
+                    NUL
+                };
+                codon_cache.push(entry);
+            } else {
+                codon_cache.push([aa_3nt; CODONS]);
+            }
+
+            let codon_entry = codon_cache[row];
 
             for column in 1..=cons_len {
                 dir_scores.clear();
                 let cons_pos = &positions[column - 1];
 
                 // 3nt match
-                if row >= 3 {
-                    let aa = translate_codon(&query_bytes[row - 3..row]);
-                    let row_3_back = curr_row - 3 * stride;
-                    dir_scores.push((
-                        dp_scores[row_3_back + column - 1] + cons_pos.score_for(aa),
-                        Direction::Match,
-                    ))
-                } else {
-                    dir_scores.push((f32::NEG_INFINITY, Direction::Match));
-                };
+                let aa = codon_entry[CodonType::Nt3 as usize];
+                let row_3_back = curr_row - 3 * stride;
+                dir_scores.push((
+                    dp_scores[row_3_back + column - 1] + cons_pos.score_for(aa),
+                    Direction::Match,
+                ));
 
                 // 3nt gap in query
                 dir_scores.push((
@@ -392,7 +449,7 @@ pub fn align(
                     dir_scores.push((f32::NEG_INFINITY, Direction::GapInConsensus));
                 }
 
-                if repair_frameshifts {
+                if CODONS == 5 {
                     // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
                     // sides of it, so none may step back onto a free start cell:
                     // - `row >= k + 3`: the predecessor row (`row - k`) is not one of rows 0-2. Those
@@ -403,8 +460,8 @@ pub fn align(
                     //   free at every row (leading bases skipped before consensus position 1).
 
                     // 1nt partial match
-                    if column >= 2 && row > 3 {
-                        let aa = translate_quasicodon_1nt(query_bytes, row - 1, &homopoly_run_mask);
+                    let aa = codon_entry[CodonType::Nt1 as usize];
+                    if column >= 2 && aa != NUL {
                         let row_1_back = curr_row - stride;
                         dir_scores.push((
                             dp_scores[row_1_back + column - 1]
@@ -417,8 +474,8 @@ pub fn align(
                     }
 
                     // 2nt partial match
-                    if column >= 2 && row >= 2 + 3 {
-                        let aa = translate_quasicodon_2nt(query_bytes, row - 2, &homopoly_run_mask);
+                    let aa = codon_entry[CodonType::Nt2 as usize];
+                    if column >= 2 && aa != NUL {
                         let row_2_back = curr_row - 2 * stride;
                         dir_scores.push((
                             dp_scores[row_2_back + column - 1]
@@ -431,9 +488,8 @@ pub fn align(
                     }
 
                     // 4nt partial match
-                    if column >= 2 && row >= 4 + 3 {
-                        let aa = translate_quasicodon_4nt(query_bytes, row - 4, &homopoly_run_mask);
-
+                    let aa = codon_entry[CodonType::Nt4 as usize];
+                    if column >= 2 && aa != NUL {
                         let imputed = aa != b'X';
                         let bonus = if imputed {
                             matrix.nt_imputation_bonus_on_homopoly_run
@@ -454,9 +510,8 @@ pub fn align(
                     }
 
                     // 5nt partial match
-                    if column >= 2 && row >= 5 + 3 {
-                        let aa = translate_quasicodon_5nt(query_bytes, row - 5, &homopoly_run_mask);
-
+                    let aa = codon_entry[CodonType::Nt5 as usize];
+                    if column >= 2 && aa != NUL {
                         let imputed = aa != b'X';
                         let bonus = if imputed {
                             matrix.nt_imputation_bonus_on_homopoly_run * 2.
@@ -578,21 +633,21 @@ pub fn align(
         matrix,
         best_row,
         best_column,
-        &homopoly_run_mask,
         best_score,
+        codon_cache,
     )
 }
 
 /// The alignment of `score` that ends at row `traceback_end_row` and column `cons_end` of the DP
 /// matrix, traced back from there
-fn build_traceback(
+fn build_traceback<const CODONS: usize>(
     dp_traceback: &[u8],
     query_bytes: &[u8],
     matrix: &ScoringMatrix,
     traceback_end_row: usize,
     cons_end: usize,
-    homopoly_run_mask: &[HomopolyRun],
     score: f32,
+    codon_cache: Vec<[u8; CODONS]>,
 ) -> Alignment {
     let positions: &[PositionScores] = matrix.positions.as_slice();
     let stride = positions.len() + 1;
@@ -619,7 +674,7 @@ fn build_traceback(
                 let pos = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 3..row;
-                let aa = translate_codon(&query_bytes[codon_span.clone()]);
+                let aa = codon_cache[row][CodonType::Nt3 as usize];
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -665,8 +720,7 @@ fn build_traceback(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 2..row;
-                let aa = translate_quasicodon_2nt(query_bytes, row - 2, homopoly_run_mask);
-
+                let aa = codon_cache[row][CodonType::Nt2 as usize];
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -690,7 +744,7 @@ fn build_traceback(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 4..row;
-                let aa = translate_quasicodon_4nt(query_bytes, row - 4, homopoly_run_mask);
+                let aa = codon_cache[row][CodonType::Nt4 as usize];
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -714,7 +768,7 @@ fn build_traceback(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 1..row;
-                let aa = translate_quasicodon_1nt(query_bytes, row - 1, homopoly_run_mask);
+                let aa = codon_cache[row][CodonType::Nt1 as usize];
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
@@ -738,7 +792,7 @@ fn build_traceback(
                 let pos: &PositionScores = &positions[column - 1];
                 aligned_positions.push(AlignedPosition::Aligned(pos.position));
                 let codon_span = row - 5..row;
-                let aa = translate_quasicodon_5nt(query_bytes, row - 5, homopoly_run_mask);
+                let aa = codon_cache[row][CodonType::Nt5 as usize];
                 codon_spans.push(codon_span);
                 translated.push(aa);
 
