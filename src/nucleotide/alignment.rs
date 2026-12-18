@@ -1,16 +1,12 @@
 //! Alignment of nucleotide reads: semi-global Needleman-Wunsch over the bases, against protein
 //! mode's consensus positions, translating codons on the fly. Matches of 1, 2, 4 or 5 bases repair
 //! frameshifts.
-use std::{cell::RefCell, collections::HashSet, ops::Range, vec};
+use std::{ops::Range, vec};
 
 use super::annotator::translate_codon;
 use super::scoring::PositionScores;
 use crate::alignment::AlignedPosition;
 use crate::nucleotide::scoring::ScoringMatrix;
-
-thread_local! {
-    static RESIDUES: RefCell<HashSet<u8>> = RefCell::new(HashSet::new());
-}
 
 enum CodonType {
     Nt3,
@@ -213,6 +209,34 @@ fn translate_quasicodon_2nt(
     b'X'
 }
 
+/// The residue every candidate translates to, or unknown residue X when they disagree or there are
+/// none
+fn unique_residue(mut residues: impl Iterator<Item = u8>) -> u8 {
+    let Some(first) = residues.next() else {
+        return b'X';
+    };
+    if residues.all(|residue| residue == first) {
+        first
+    } else {
+        b'X'
+    }
+}
+
+/// The codon left from `bases` after removing the bases at the  indices in `removed`
+fn codon_without_nts(bases: &[u8], removed_idx: &[usize]) -> [u8; 3] {
+    let mut codon = [0u8; 3];
+    let kept = bases
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !removed_idx.contains(i))
+        .map(|(_, &base)| base);
+    // We cannot collect into an array therefore this code
+    for (slot, base) in codon.iter_mut().zip(kept) {
+        *slot = base;
+    }
+    codon
+}
+
 /// Tries to infer codon by deleting a nt in homopoly run.
 ///
 /// It builds every possible translation of resulting codon.
@@ -222,34 +246,12 @@ fn translate_quasicodon_4nt(
     codon_start: usize,
     homopoly_run_mask: &[HomopolyRun],
 ) -> u8 {
-    RESIDUES.with(|c| {
-        let mut infered_residues = c.borrow_mut();
-        infered_residues.clear();
-        for i in 0..4 {
-            // If not in homopoly run we do not consider deletion of nt
-            if !homopoly_run_mask[codon_start + i].is_four_or_more_run() {
-                continue;
-            }
-
-            let range1: Range<usize> = codon_start..codon_start + i;
-            let range2 = codon_start + i + 1..codon_start + 4;
-
-            let result: [u8; 3] = [&query_bytes[range1], &query_bytes[range2]]
-                .concat()
-                .try_into()
-                .unwrap();
-
-            let aa = translate_codon(&result);
-            infered_residues.insert(aa);
-        }
-
-        //Only one residue can be infered from all options
-        if infered_residues.len() == 1 {
-            *infered_residues.iter().next().unwrap()
-        } else {
-            b'X'
-        }
-    })
+    let bases = &query_bytes[codon_start..codon_start + 4];
+    let runs = &homopoly_run_mask[codon_start..codon_start + 4];
+    let residues = (0..4)
+        .filter(|&i| runs[i].is_four_or_more_run())
+        .map(|i| translate_codon(&codon_without_nts(bases, &[i])));
+    unique_residue(residues)
 }
 
 /// Tries to infer codon by deleting two nts in homopoly run.
@@ -261,41 +263,13 @@ fn translate_quasicodon_5nt(
     codon_start: usize,
     homopoly_run_mask: &[HomopolyRun],
 ) -> u8 {
-    RESIDUES.with(|c| {
-        let mut codon = [0u8; 3];
-        let mut infered_residues = c.borrow_mut();
-        infered_residues.clear();
-        for i in 0..5 {
-            // If not in homopoly run we do not consider deletion of nt
-            if !homopoly_run_mask[codon_start + i].is_four_or_more_run() {
-                continue;
-            }
-            for j in i + 1..5 {
-                // If not in homopoly run we do not consider deletion of nt
-                if !homopoly_run_mask[codon_start + j].is_four_or_more_run() {
-                    continue;
-                }
-
-                let mut codon_idx = 0;
-                for idx in 0..5 {
-                    if idx != i && idx != j {
-                        codon[codon_idx] = query_bytes[idx + codon_start];
-                        codon_idx += 1;
-                    }
-                }
-
-                let aa = translate_codon(&codon);
-                infered_residues.insert(aa);
-            }
-        }
-
-        //Only one residue can be infered from all options
-        if infered_residues.len() == 1 {
-            *infered_residues.iter().next().unwrap()
-        } else {
-            b'X'
-        }
-    })
+    let bases = &query_bytes[codon_start..codon_start + 5];
+    let runs = &homopoly_run_mask[codon_start..codon_start + 5];
+    let residues = (0..5)
+        .flat_map(|i| (i + 1..5).map(move |j| (i, j))) // Creates every possible pair of nucleotides to consider removing
+        .filter(|&(i, j)| runs[i].is_four_or_more_run() && runs[j].is_four_or_more_run()) // Makes sure each of the candidates are part of homopoly run
+        .map(|(i, j)| translate_codon(&codon_without_nts(bases, &[i, j])));
+    unique_residue(residues)
 }
 
 /// The best scoring direction offered so far
@@ -470,7 +444,6 @@ fn align_internal<const CODONS: usize>(
                 dp_scores[row_3_back + column] + cons_pos.insertion_penalty,
                 Direction::GapInConsensus,
             );
-
 
             if CODONS == 5 {
                 // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
