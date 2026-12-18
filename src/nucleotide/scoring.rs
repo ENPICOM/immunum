@@ -25,8 +25,8 @@ const NT_INDEL_PENALTY_CAP_AFTER_DISCOUNT: f32 = -4.;
 // Areas with increased occurrence of homopolymers in the consensus get discount to their penalty
 const NT_MAX_INDEL_DISCOUNT_IN_HOMOPOLYMER_HOTSPOTS: f32 = 20.;
 
-// When repairing a frameshift we should have lower confidence matching the residue to consensus.
-const NT_FRAMESHIFT_CONFIDENCE_PENALTY: f32 = 1.5;
+// When repairing a frameshift we should have lower confidence
+const NT_FRAMESHIFT_CONFIDENCE_PENALTY_PERCENTAGE: f32 = 2.5;
 
 // If we impute a residue from homopoly run we add fixed bonus to incentivize the aligner.
 // Only applies to 4nt and 5nt quasicodons
@@ -40,6 +40,11 @@ const DEFAULT_SCORE: f32 = -4.0;
 pub struct ScoringMatrix {
     /// Scoring data for each position
     pub positions: Vec<PositionScores>,
+    /// Penalty to confidence when matching repaired residue from frameshift
+    pub nt_frameshift_confidence_penalty_percentage: f32,
+    /// Bonus to score when imputing residue from homopoly run per nt
+    /// Only applies to 4nt and 5nt quasicodons
+    pub nt_imputation_bonus_on_homopoly_run: f32,
 }
 
 /// Scores and penalties for a single position: protein mode's, and those of a frameshift repair
@@ -64,11 +69,6 @@ pub struct PositionScores {
     pub nt_deletion_penalty: f32,
     /// Penalty for inserting 1 nt to repair frameshift
     pub nt_insertion_penalty: f32,
-    /// Penalty to confidence when matching repaired residue from frameshift
-    pub nt_frameshift_confidence_penalty: f32,
-    /// Bonus to score when imputing residue from homopoly run per nt
-    /// Only applies to 4nt and 5nt quasicodons
-    pub nt_imputation_bonus_on_homopoly_run: f32,
 }
 
 impl PositionScores {
@@ -112,8 +112,6 @@ impl PositionScores {
             counts_for_confidence: protein.counts_for_confidence,
             nt_deletion_penalty,
             nt_insertion_penalty,
-            nt_frameshift_confidence_penalty: NT_FRAMESHIFT_CONFIDENCE_PENALTY,
-            nt_imputation_bonus_on_homopoly_run: NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN,
         }
     }
 }
@@ -134,7 +132,12 @@ impl ScoringMatrix {
                 PositionScores::new(protein, row)
             })
             .collect();
-        Self { positions }
+        Self {
+            positions,
+            nt_frameshift_confidence_penalty_percentage:
+                NT_FRAMESHIFT_CONFIDENCE_PENALTY_PERCENTAGE,
+            nt_imputation_bonus_on_homopoly_run: NT_IMPUTATION_BONUS_ON_HOMOPOLY_RUN,
+        }
     }
 }
 

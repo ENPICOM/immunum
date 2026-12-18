@@ -349,7 +349,7 @@ impl Annotator {
                 let alignment = align(
                     sequence,
                     self.repair_frameshifts,
-                    &matrix.positions,
+                    &matrix,
                     Some(&mut *buf),
                 );
                 let is_better = match &best {

@@ -6,6 +6,7 @@ use std::{cell::RefCell, collections::HashSet, ops::Range, vec};
 use super::annotator::translate_codon;
 use super::scoring::PositionScores;
 use crate::alignment::AlignedPosition;
+use crate::nucleotide::scoring::ScoringMatrix;
 
 thread_local! {
     static RESIDUES: RefCell<HashSet<u8>> = RefCell::new(HashSet::new());
@@ -299,9 +300,10 @@ fn translate_quasicodon_5nt(
 pub fn align(
     query: &str,
     repair_frameshifts: bool,
-    positions: &[PositionScores],
+    matrix: &ScoringMatrix,
     align_buffer: Option<&mut AlignBuffer>,
 ) -> Alignment {
+    let positions: &[PositionScores] = matrix.positions.as_slice();
     let query_bytes = query.as_bytes();
     let query_len = query_bytes.len();
     let cons_len = positions.len();
@@ -434,7 +436,7 @@ pub fn align(
 
                         let imputed = aa != b'X';
                         let bonus = if imputed {
-                            cons_pos.nt_imputation_bonus_on_homopoly_run
+                            matrix.nt_imputation_bonus_on_homopoly_run
                         } else {
                             0.
                         };
@@ -457,7 +459,7 @@ pub fn align(
 
                         let imputed = aa != b'X';
                         let bonus = if imputed {
-                            cons_pos.nt_imputation_bonus_on_homopoly_run * 2.
+                            matrix.nt_imputation_bonus_on_homopoly_run * 2.
                         } else {
                             0.
                         };
@@ -573,7 +575,7 @@ pub fn align(
     build_traceback(
         dp_traceback,
         query_bytes,
-        positions,
+        matrix,
         best_row,
         best_column,
         &homopoly_run_mask,
@@ -586,12 +588,13 @@ pub fn align(
 fn build_traceback(
     dp_traceback: &[u8],
     query_bytes: &[u8],
-    positions: &[PositionScores],
+    matrix: &ScoringMatrix,
     traceback_end_row: usize,
     cons_end: usize,
     homopoly_run_mask: &[HomopolyRun],
     score: f32,
 ) -> Alignment {
+    let positions: &[PositionScores] = matrix.positions.as_slice();
     let stride = positions.len() + 1;
     let query_len = query_bytes.len();
     let mut aligned_positions: Vec<AlignedPosition> = Vec::with_capacity(query_len / 3 + 1);
@@ -600,6 +603,7 @@ fn build_traceback(
 
     let mut confidence_score = 0.0f32;
     let mut max_confidence_score = 0.0f32;
+    let mut nt_indels_count: u32 = 0;
 
     // Tracked during backward traversal: first Aligned seen = cons_end, last = cons_start
     let mut cons_start: u8 = 1;
@@ -670,7 +674,7 @@ fn build_traceback(
                     confidence_score += pos.score_for(aa);
                     max_confidence_score += pos.max_score;
                 }
-                confidence_score -= pos.nt_frameshift_confidence_penalty;
+                nt_indels_count += 1;
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -694,7 +698,7 @@ fn build_traceback(
                     confidence_score += pos.score_for(aa);
                     max_confidence_score += pos.max_score;
                 }
-                confidence_score -= pos.nt_frameshift_confidence_penalty;
+                nt_indels_count += 1;
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -718,7 +722,7 @@ fn build_traceback(
                     confidence_score += pos.score_for(aa);
                     max_confidence_score += pos.max_score;
                 }
-                confidence_score -= pos.nt_frameshift_confidence_penalty;
+                nt_indels_count += 2;
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -742,7 +746,7 @@ fn build_traceback(
                     confidence_score += pos.score_for(aa);
                     max_confidence_score += pos.max_score;
                 }
-                confidence_score -= pos.nt_frameshift_confidence_penalty;
+                nt_indels_count += 2;
 
                 // Going backwards: first Aligned = cons_end, every Aligned updates cons_start
                 if !found_aligned {
@@ -762,6 +766,13 @@ fn build_traceback(
     aligned_positions.reverse();
     codon_spans.reverse();
     translated.reverse();
+
+    if nt_indels_count > 0 {
+        let lost_confidence =
+            (matrix.nt_frameshift_confidence_penalty_percentage * nt_indels_count as f32 / 100.)
+                * max_confidence_score;
+        confidence_score -= lost_confidence;
+    }
 
     let query_end = traceback_end_row.saturating_sub(1);
     Alignment {
@@ -794,12 +805,6 @@ mod tests {
         /// The cost of a two-base codon where a homopolymer run is expected: slightly less, so the
         /// repair lands there when several splits translate the same
         const NT_TEST_HOTSPOT_INSERTION_PENALTY: f32 = -3.5;
-        /// The bonus per base for an imputed residue, here outside hotspots only. Smaller than the
-        /// hotspot's 0.5 off the penalty, as in production (scoring.rs) the bonus (1) is smaller
-        /// than a hotspot's discount (20 times its run frequency), so an imputing split elsewhere
-        /// doesn't outscore the hotspot.
-        const NT_TEST_IMPUTATION_BONUS: f32 = 0.25;
-
         let mut scores = [-5.0f32; 26];
         scores[(aa - b'A') as usize] = 10.0;
         let nt_penalty = if in_homopolymer_hotspot {
@@ -816,34 +821,40 @@ mod tests {
             counts_for_confidence: true,
             nt_deletion_penalty: nt_penalty,
             nt_insertion_penalty: nt_penalty,
-            nt_frameshift_confidence_penalty: 1.,
-            nt_imputation_bonus_on_homopoly_run: if in_homopolymer_hotspot {
-                0.
-            } else {
-                NT_TEST_IMPUTATION_BONUS
-            },
         }
     }
 
-    /// One consensus position per residue of `consensus`, at IMGT positions 1, 2, ... The
-    /// positions in `homopolymer_hotspots` get the lower NT penalties of a homopolymer hotspot.
-    fn nt_test_positions(consensus: &[u8], homopolymer_hotspots: &[u8]) -> Vec<PositionScores> {
-        consensus
-            .iter()
-            .zip(1u8..)
-            .map(|(&aa, pos)| nt_test_position(pos, aa, homopolymer_hotspots.contains(&pos)))
-            .collect()
+    /// A matrix with one consensus position per residue of `consensus`, at IMGT positions 1, 2, ...
+    /// The positions in `homopolymer_hotspots` get the lower NT penalties of a homopolymer hotspot.
+    fn nt_test_matrix(consensus: &[u8], homopolymer_hotspots: &[u8]) -> ScoringMatrix {
+        /// The bonus per base for an imputed residue. Smaller than the hotspot's 0.5 off the
+        /// penalty, as in production (scoring.rs) the bonus is smaller than a hotspot's discount
+        /// (20 times its run frequency), so an imputing split elsewhere doesn't outscore the
+        /// hotspot.
+        const NT_TEST_IMPUTATION_BONUS: f32 = 0.25;
+        /// The share of the maximum confidence score lost to a repaired frameshift
+        const NT_TEST_FRAMESHIFT_CONFIDENCE_PENALTY: f32 = 0.01;
+
+        ScoringMatrix {
+            positions: consensus
+                .iter()
+                .zip(1u8..)
+                .map(|(&aa, pos)| nt_test_position(pos, aa, homopolymer_hotspots.contains(&pos)))
+                .collect(),
+            nt_frameshift_confidence_penalty_percentage: NT_TEST_FRAMESHIFT_CONFIDENCE_PENALTY,
+            nt_imputation_bonus_on_homopoly_run: NT_TEST_IMPUTATION_BONUS,
+        }
     }
 
     #[test]
     fn test_align_nt_codon_spans_and_translation() {
         // Consensus QVQLV at IMGT positions 1..=5
-        let positions = nt_test_positions(b"QVQLV", &[]);
+        let matrix = nt_test_matrix(b"QVQLV", &[]);
 
         // 2 flanking bases, the codons CAG GTG CAG CTG GTG (QVQLV), 1 flanking base
         let query = "GGCAGGTGCAGCTGGTGT";
 
-        let alignment = align(query, true, &positions, None);
+        let alignment = align(query, true, &matrix, None);
 
         assert_eq!(alignment.cons_start, 1);
         assert_eq!(alignment.cons_end, 5);
@@ -867,12 +878,12 @@ mod tests {
     #[test]
     fn test_align_nt_inserted_codon_has_span_and_residue() {
         // Consensus QVQLV at IMGT positions 1..=5
-        let positions = nt_test_positions(b"QVQLV", &[]);
+        let matrix = nt_test_matrix(b"QVQLV", &[]);
 
         // CAG GTG CAG TGG CTG GTG: QVQ, an extra W, LV
         let query = "CAGGTGCAGTGGCTGGTG";
 
-        let alignment = align(query, true, &positions, None);
+        let alignment = align(query, true, &matrix, None);
 
         // 5 matches (+50) and one inserted codon (-10)
         assert_eq!(alignment.score, 40.0);
@@ -907,8 +918,8 @@ mod tests {
         expected_translation: &str,
         quasicodon_span: Range<usize>,
     ) -> Alignment {
-        let positions = nt_test_positions(consensus, homopolymer_hotspots);
-        let alignment = align(read, true, &positions, None);
+        let matrix = nt_test_matrix(consensus, homopolymer_hotspots);
+        let alignment = align(read, true, &matrix, None);
 
         let expected_positions: Vec<AlignedPosition> = (1..=consensus.len() as u8)
             .map(AlignedPosition::Aligned)

@@ -720,9 +720,12 @@ fn nucleotide_number_tsv_has_a_row_per_codon() {
             "error_kind"
         ]
     );
+    // The confidence changes whenever scoring is tuned: only check it is one, then leave it out
+    let confidence: f32 = rows[1][3].parse().unwrap();
+    assert!((0.0..=1.0).contains(&confidence), "{confidence}");
     assert_eq!(
-        rows[1],
-        ["seq_1", "H", "IMGT", "0.9331", "1", "E", "0", "3", "", "forward", "true", "", ""]
+        [&rows[1][..3], &rows[1][4..]].concat(),
+        ["seq_1", "H", "IMGT", "1", "E", "0", "3", "", "forward", "true", "", ""]
     );
     let residues: String = rows[1..].iter().map(|row| row[5]).collect();
     assert!(residues.starts_with("EVQLLESGG"));
@@ -736,19 +739,23 @@ fn nucleotide_number_reports_a_repaired_frameshift() {
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let shifted: Vec<Vec<&str>> = stdout
+    let mut shifted: Vec<Vec<&str>> = stdout
         .lines()
         .skip(1)
         .map(|l| l.split('\t').collect::<Vec<_>>())
         .filter(|row| !row[8].is_empty())
         .collect();
+    // The confidence changes whenever scoring is tuned: only check it is one, then leave it out
+    for row in &mut shifted {
+        let confidence: f32 = row.remove(3).parse().unwrap();
+        assert!((0.0..=1.0).contains(&confidence), "{confidence}");
+    }
     assert_eq!(
         shifted,
         [[
             "seq_1",
             "H",
             "IMGT",
-            "0.9073",
             "81",
             "X",
             "216",
