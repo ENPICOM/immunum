@@ -10,7 +10,6 @@ use crate::nucleotide::scoring::ScoringMatrix;
 
 thread_local! {
     static RESIDUES: RefCell<HashSet<u8>> = RefCell::new(HashSet::new());
-    static DIR_SCORES: RefCell<Vec<(f32, Direction)>> = RefCell::new(Vec::with_capacity(7));
 }
 
 enum CodonType {
@@ -299,6 +298,35 @@ fn translate_quasicodon_5nt(
     })
 }
 
+/// The best scoring direction offered so far
+struct BestDirection {
+    score: f32,
+    direction: Direction,
+}
+
+impl BestDirection {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            score: f32::NEG_INFINITY,
+            direction: Direction::Match,
+        }
+    }
+
+    #[inline(always)]
+    fn keep_if_best(&mut self, score: f32, direction: Direction) {
+        if score > self.score {
+            self.score = score;
+            self.direction = direction;
+        }
+    }
+
+    #[inline(always)]
+    fn best(&self) -> (f32, Direction) {
+        (self.score, self.direction)
+    }
+}
+
 /// Performs semi-global Needleman-Wunsch alignment of a query nucleotide sequence
 /// against position-specific scoring matrices derived from consensus sequences.
 /// Nucleotides translated on the fly.
@@ -384,177 +412,162 @@ fn align_internal<const CODONS: usize>(
     codon_cache.extend([[NUL; CODONS], [NUL; CODONS], [NUL; CODONS]]);
 
     // Fill DP matrix
-    DIR_SCORES.with_borrow_mut(|dir_scores| {
-        for row in 3..=query_len {
-            let curr_row = row * stride;
+    for row in 3..=query_len {
+        let curr_row = row * stride;
 
-            let aa_3nt = translate_codon(&query_bytes[row - 3..row]);
-            if CODONS == 5 {
-                let homopoly_run_mask = homopoly_run_mask_opt.as_ref().unwrap();
-                let mut entry = [aa_3nt; CODONS];
-                entry[CodonType::Nt1 as usize] = if row > 3 {
-                    translate_quasicodon_1nt(query_bytes, row - 1, homopoly_run_mask)
-                } else {
-                    NUL
-                };
-                entry[CodonType::Nt2 as usize] = if row >= 5 {
-                    translate_quasicodon_2nt(query_bytes, row - 2, homopoly_run_mask)
-                } else {
-                    NUL
-                };
-                entry[CodonType::Nt3 as usize] = aa_3nt;
-                entry[CodonType::Nt4 as usize] = if row >= 7 {
-                    translate_quasicodon_4nt(query_bytes, row - 4, homopoly_run_mask)
-                } else {
-                    NUL
-                };
-                entry[CodonType::Nt5 as usize] = if row >= 8 {
-                    translate_quasicodon_5nt(query_bytes, row - 5, homopoly_run_mask)
-                } else {
-                    NUL
-                };
-                codon_cache.push(entry);
+        let aa_3nt = translate_codon(&query_bytes[row - 3..row]);
+        if CODONS == 5 {
+            let homopoly_run_mask = homopoly_run_mask_opt.as_ref().unwrap();
+            let mut entry = [aa_3nt; CODONS];
+            entry[CodonType::Nt1 as usize] = if row > 3 {
+                translate_quasicodon_1nt(query_bytes, row - 1, homopoly_run_mask)
             } else {
-                codon_cache.push([aa_3nt; CODONS]);
+                NUL
+            };
+            entry[CodonType::Nt2 as usize] = if row >= 5 {
+                translate_quasicodon_2nt(query_bytes, row - 2, homopoly_run_mask)
+            } else {
+                NUL
+            };
+            entry[CodonType::Nt3 as usize] = aa_3nt;
+            entry[CodonType::Nt4 as usize] = if row >= 7 {
+                translate_quasicodon_4nt(query_bytes, row - 4, homopoly_run_mask)
+            } else {
+                NUL
+            };
+            entry[CodonType::Nt5 as usize] = if row >= 8 {
+                translate_quasicodon_5nt(query_bytes, row - 5, homopoly_run_mask)
+            } else {
+                NUL
+            };
+            codon_cache.push(entry);
+        } else {
+            codon_cache.push([aa_3nt; CODONS]);
+        }
+
+        let codons = codon_cache[row];
+        for column in 1..=cons_len {
+            let mut best_direction = BestDirection::new();
+            let cons_pos = &positions[column - 1];
+
+            // 3nt match
+            let aa = codons[CodonType::Nt3 as usize];
+            let row_3_back = curr_row - 3 * stride;
+            best_direction.keep_if_best(
+                dp_scores[row_3_back + column - 1] + cons_pos.score_for(aa),
+                Direction::Match,
+            );
+
+            // 3nt gap in query
+            best_direction.keep_if_best(
+                dp_scores[curr_row + column - 1] + cons_pos.gap_penalty,
+                Direction::GapInQuery,
+            );
+
+            // 3nt insertion in query sequence
+            let row_3_back = curr_row - 3 * stride;
+            best_direction.keep_if_best(
+                dp_scores[row_3_back + column] + cons_pos.insertion_penalty,
+                Direction::GapInConsensus,
+            );
+
+
+            if CODONS == 5 {
+                // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
+                // sides of it, so none may step back onto a free start cell:
+                // - `row >= k + 3`: the predecessor row (`row - k`) is not one of rows 0-2. Those
+                //   rows are free at every column so that the leading partial codon (0-2 bases)
+                //   is skipped at no cost; a partial match from them would instead swallow those
+                //   bases as a cheap edge "repair", e.g. CGGG -> R at the IGH 16-17 hotspot.
+                // - `column >= 2`: the predecessor column (`column - 1`) is not column 0, which is
+                //   free at every row (leading bases skipped before consensus position 1).
+
+                // 1nt partial match
+                let aa = codons[CodonType::Nt1 as usize];
+                if column >= 2 && aa != NUL {
+                    let row_1_back = curr_row - stride;
+                    best_direction.keep_if_best(
+                        dp_scores[row_1_back + column - 1]
+                            + (cons_pos.nt_insertion_penalty * 2.)
+                            + cons_pos.score_for(aa),
+                        Direction::MatchPartial1nt,
+                    );
+                }
+
+                // 2nt partial match
+                let aa = codons[CodonType::Nt2 as usize];
+                if column >= 2 && aa != NUL {
+                    let row_2_back = curr_row - 2 * stride;
+                    best_direction.keep_if_best(
+                        dp_scores[row_2_back + column - 1]
+                            + cons_pos.nt_insertion_penalty
+                            + cons_pos.score_for(aa),
+                        Direction::MatchPartial2nt,
+                    );
+                }
+
+                // 4nt partial match
+                let aa = codons[CodonType::Nt4 as usize];
+                if column >= 2 && aa != NUL {
+                    let imputed = aa != b'X';
+                    let bonus = if imputed {
+                        matrix.nt_imputation_bonus_on_homopoly_run
+                    } else {
+                        0.
+                    };
+
+                    let row_4_back = curr_row - 4 * stride;
+                    best_direction.keep_if_best(
+                        dp_scores[row_4_back + column - 1]
+                            + cons_pos.nt_deletion_penalty
+                            + cons_pos.score_for(aa)
+                            + bonus,
+                        Direction::MatchPartial4nt,
+                    );
+                }
+
+                // 5nt partial match
+                let aa = codons[CodonType::Nt5 as usize];
+                if column >= 2 && aa != NUL {
+                    let imputed = aa != b'X';
+                    let bonus = if imputed {
+                        matrix.nt_imputation_bonus_on_homopoly_run * 2.
+                    } else {
+                        0.
+                    };
+
+                    let row_5_back = curr_row - 5 * stride;
+                    best_direction.keep_if_best(
+                        dp_scores[row_5_back + column - 1]
+                            + (cons_pos.nt_deletion_penalty * 2.)
+                            + cons_pos.score_for(aa)
+                            + bonus,
+                        Direction::MatchPartial5nt,
+                    );
+                }
             }
 
-            let codon_entry = codon_cache[row];
+            let (best_score, best_dir) = best_direction.best();
 
-            for column in 1..=cons_len {
-                dir_scores.clear();
-                let cons_pos = &positions[column - 1];
+            dp_scores[curr_row + column] = best_score;
+            dp_traceback[curr_row + column] = best_dir.as_u8();
 
-                // 3nt match
-                let aa = codon_entry[CodonType::Nt3 as usize];
-                let row_3_back = curr_row - 3 * stride;
-                dir_scores.push((
-                    dp_scores[row_3_back + column - 1] + cons_pos.score_for(aa),
-                    Direction::Match,
-                ));
-
-                // 3nt gap in query
-                dir_scores.push((
-                    dp_scores[curr_row + column - 1] + cons_pos.gap_penalty,
-                    Direction::GapInQuery,
-                ));
-
-                // 3nt insertion in query sequence
-                if row >= 3 {
-                    let row_3_back = curr_row - 3 * stride;
-                    dir_scores.push((
-                        dp_scores[row_3_back + column] + cons_pos.insertion_penalty,
-                        Direction::GapInConsensus,
-                    ));
-                } else {
-                    dir_scores.push((f32::NEG_INFINITY, Direction::GapInConsensus));
-                }
-
-                if CODONS == 5 {
-                    // Partial matches (1, 2, 4 and 5 nt) repair a frameshift, which needs bases on both
-                    // sides of it, so none may step back onto a free start cell:
-                    // - `row >= k + 3`: the predecessor row (`row - k`) is not one of rows 0-2. Those
-                    //   rows are free at every column so that the leading partial codon (0-2 bases)
-                    //   is skipped at no cost; a partial match from them would instead swallow those
-                    //   bases as a cheap edge "repair", e.g. CGGG -> R at the IGH 16-17 hotspot.
-                    // - `column >= 2`: the predecessor column (`column - 1`) is not column 0, which is
-                    //   free at every row (leading bases skipped before consensus position 1).
-
-                    // 1nt partial match
-                    let aa = codon_entry[CodonType::Nt1 as usize];
-                    if column >= 2 && aa != NUL {
-                        let row_1_back = curr_row - stride;
-                        dir_scores.push((
-                            dp_scores[row_1_back + column - 1]
-                                + (cons_pos.nt_insertion_penalty * 2.)
-                                + cons_pos.score_for(aa),
-                            Direction::MatchPartial1nt,
-                        ));
-                    } else {
-                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial1nt));
-                    }
-
-                    // 2nt partial match
-                    let aa = codon_entry[CodonType::Nt2 as usize];
-                    if column >= 2 && aa != NUL {
-                        let row_2_back = curr_row - 2 * stride;
-                        dir_scores.push((
-                            dp_scores[row_2_back + column - 1]
-                                + cons_pos.nt_insertion_penalty
-                                + cons_pos.score_for(aa),
-                            Direction::MatchPartial2nt,
-                        ));
-                    } else {
-                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial2nt));
-                    }
-
-                    // 4nt partial match
-                    let aa = codon_entry[CodonType::Nt4 as usize];
-                    if column >= 2 && aa != NUL {
-                        let imputed = aa != b'X';
-                        let bonus = if imputed {
-                            matrix.nt_imputation_bonus_on_homopoly_run
-                        } else {
-                            0.
-                        };
-
-                        let row_4_back = curr_row - 4 * stride;
-                        dir_scores.push((
-                            dp_scores[row_4_back + column - 1]
-                                + cons_pos.nt_deletion_penalty
-                                + cons_pos.score_for(aa)
-                                + bonus,
-                            Direction::MatchPartial4nt,
-                        ));
-                    } else {
-                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial4nt));
-                    }
-
-                    // 5nt partial match
-                    let aa = codon_entry[CodonType::Nt5 as usize];
-                    if column >= 2 && aa != NUL {
-                        let imputed = aa != b'X';
-                        let bonus = if imputed {
-                            matrix.nt_imputation_bonus_on_homopoly_run * 2.
-                        } else {
-                            0.
-                        };
-
-                        let row_5_back = curr_row - 5 * stride;
-                        dir_scores.push((
-                            dp_scores[row_5_back + column - 1]
-                                + (cons_pos.nt_deletion_penalty * 2.)
-                                + cons_pos.score_for(aa)
-                                + bonus,
-                            Direction::MatchPartial5nt,
-                        ));
-                    } else {
-                        dir_scores.push((f32::NEG_INFINITY, Direction::MatchPartial5nt));
-                    }
-                }
-
-                dir_scores.sort_by(|a, b| b.0.total_cmp(&a.0));
-                let (best_score, best_dir) = dir_scores[0];
-
-                dp_scores[curr_row + column] = best_score;
-                dp_traceback[curr_row + column] = best_dir.as_u8();
-
-                // Frameshifts at the end of domain do not make sense
-                // The alignment cannot end on a frameshift (or begin with)
-                // row_best_column is used to find best cell to end alignment
-                let partial = matches!(
-                    best_dir,
-                    Direction::MatchPartial1nt
-                        | Direction::MatchPartial2nt
-                        | Direction::MatchPartial4nt
-                        | Direction::MatchPartial5nt
-                );
-                if best_score > row_max_score[row] && !partial {
-                    row_max_score[row] = best_score;
-                    row_best_column[row] = column;
-                }
+            // Frameshifts at the end of domain do not make sense
+            // The alignment cannot end on a frameshift (or begin with)
+            // row_best_column is used to find best cell to end alignment
+            let partial = matches!(
+                best_dir,
+                Direction::MatchPartial1nt
+                    | Direction::MatchPartial2nt
+                    | Direction::MatchPartial4nt
+                    | Direction::MatchPartial5nt
+            );
+            if best_score > row_max_score[row] && !partial {
+                row_max_score[row] = best_score;
+                row_best_column[row] = column;
             }
         }
-    });
+    }
 
     // Default: full or partial query consumption (standard semi-global behavior).
     // Override only if early termination gives meaningfully better score (clips suffix).
