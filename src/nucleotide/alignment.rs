@@ -387,7 +387,6 @@ fn align_internal<const CODONS: usize>(
 
     // Fill DP matrix
     for row in 3..=query_len {
-        let curr_row = row * stride;
 
         let aa_3nt = translate_codon(&query_bytes[row - 3..row]);
         if CODONS == 5 {
@@ -418,30 +417,57 @@ fn align_internal<const CODONS: usize>(
         } else {
             codon_cache.push([aa_3nt; CODONS]);
         }
-
         let codons = codon_cache[row];
+
+        // Each row the cells need, sliced once to exactly `stride` cells, so the column loop indexes
+        // short slices instead of the whole matrix.
+        //
+        // The cells read earlier rows while writing the current one, all in `dp_scores`. Rust
+        // doesn't allow shared borrows (the earlier rows) alongside a mutable borrow (the current
+        // row) of the same buffer, so split it at the current row: `before` holds rows
+        // 0..row and is only read, `rest` starts at the current row and is only written. Knowing
+        // the two can't overlap also lets the compiler keep earlier rows' values in registers
+        // rather than reload them after every write.
+        let curr_row = row * stride;
+        let (before, rest) = dp_scores.split_at_mut(curr_row);
+        let row_current = &mut rest[..stride];
+        let traceback: &mut [u8] = &mut dp_traceback[curr_row..curr_row + stride];
+        // Scores of the row `k` bases back. Before row k it gives row 0 instead, which is never
+        // read: a partial match isn't offered until its whole quasicodon fits (its codon cache
+        // entry is NUL).
+        let row_back = |k: usize| {
+            let start = row.saturating_sub(k) * stride;
+            &before[start..start + stride]
+        };
+        let row_1nt_back = row_back(1);
+        let row_2nt_back = row_back(2);
+        let row_3nt_back = row_back(3);
+        let row_4nt_back = row_back(4);
+        let row_5nt_back = row_back(5);
+
+        let mut row_max = f32::NEG_INFINITY;
+        let mut row_best = 0;
+
         for column in 1..=cons_len {
             let mut best_direction = BestDirection::new();
             let cons_pos = &positions[column - 1];
 
             // 3nt match
             let aa = codons[CodonType::Nt3 as usize];
-            let row_3_back = curr_row - 3 * stride;
             best_direction.keep_if_best(
-                dp_scores[row_3_back + column - 1] + cons_pos.score_for(aa),
+                row_3nt_back[column - 1] + cons_pos.score_for(aa),
                 Direction::Match,
             );
 
             // 3nt gap in query
             best_direction.keep_if_best(
-                dp_scores[curr_row + column - 1] + cons_pos.gap_penalty,
+                row_current[column - 1] + cons_pos.gap_penalty,
                 Direction::GapInQuery,
             );
 
             // 3nt insertion in query sequence
-            let row_3_back = curr_row - 3 * stride;
             best_direction.keep_if_best(
-                dp_scores[row_3_back + column] + cons_pos.insertion_penalty,
+                row_3nt_back[column] + cons_pos.insertion_penalty,
                 Direction::GapInConsensus,
             );
 
@@ -458,9 +484,8 @@ fn align_internal<const CODONS: usize>(
                 // 1nt partial match
                 let aa = codons[CodonType::Nt1 as usize];
                 if column >= 2 && aa != NUL {
-                    let row_1_back = curr_row - stride;
                     best_direction.keep_if_best(
-                        dp_scores[row_1_back + column - 1]
+                        row_1nt_back[column - 1]
                             + (cons_pos.nt_insertion_penalty * 2.)
                             + cons_pos.score_for(aa),
                         Direction::MatchPartial1nt,
@@ -470,9 +495,8 @@ fn align_internal<const CODONS: usize>(
                 // 2nt partial match
                 let aa = codons[CodonType::Nt2 as usize];
                 if column >= 2 && aa != NUL {
-                    let row_2_back = curr_row - 2 * stride;
                     best_direction.keep_if_best(
-                        dp_scores[row_2_back + column - 1]
+                        row_2nt_back[column - 1]
                             + cons_pos.nt_insertion_penalty
                             + cons_pos.score_for(aa),
                         Direction::MatchPartial2nt,
@@ -489,9 +513,8 @@ fn align_internal<const CODONS: usize>(
                         0.
                     };
 
-                    let row_4_back = curr_row - 4 * stride;
                     best_direction.keep_if_best(
-                        dp_scores[row_4_back + column - 1]
+                        row_4nt_back[column - 1]
                             + cons_pos.nt_deletion_penalty
                             + cons_pos.score_for(aa)
                             + bonus,
@@ -509,9 +532,8 @@ fn align_internal<const CODONS: usize>(
                         0.
                     };
 
-                    let row_5_back = curr_row - 5 * stride;
                     best_direction.keep_if_best(
-                        dp_scores[row_5_back + column - 1]
+                        row_5nt_back[column - 1]
                             + (cons_pos.nt_deletion_penalty * 2.)
                             + cons_pos.score_for(aa)
                             + bonus,
@@ -522,8 +544,8 @@ fn align_internal<const CODONS: usize>(
 
             let (best_score, best_dir) = best_direction.best();
 
-            dp_scores[curr_row + column] = best_score;
-            dp_traceback[curr_row + column] = best_dir.as_u8();
+            row_current[column] = best_score;
+            traceback[column] = best_dir.as_u8();
 
             // Frameshifts at the end of domain do not make sense
             // The alignment cannot end on a frameshift (or begin with)
@@ -535,11 +557,13 @@ fn align_internal<const CODONS: usize>(
                     | Direction::MatchPartial4nt
                     | Direction::MatchPartial5nt
             );
-            if best_score > row_max_score[row] && !partial {
-                row_max_score[row] = best_score;
-                row_best_column[row] = column;
+            if best_score > row_max && !partial {
+                row_max = best_score;
+                row_best = column;
             }
         }
+        row_max_score[row] = row_max;
+        row_best_column[row] = row_best;
     }
 
     // Default: full or partial query consumption (standard semi-global behavior).
