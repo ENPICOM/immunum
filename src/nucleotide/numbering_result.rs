@@ -5,6 +5,7 @@ use super::annotator::{Frameshift, Strand};
 use super::dna_sequence::DnaSequence;
 use crate::numbering::{region_for_position, POSTFIX, PREFIX, SEGMENT_NAMES};
 use crate::types::{Chain, Position, Scheme};
+use crate::SequenceError;
 
 // Segmenting gives two, the domain's bases and its amino acids, with the strand the bases are on
 pub use crate::types::SegmentResult;
@@ -51,7 +52,36 @@ impl NumberingResult {
         self.positions.iter().zip(self.translated.chars())
     }
 
-    pub(super) fn segment(&self, sequence: &DnaSequence) -> (SegmentResult, SegmentResult, Strand) {
+    /// Split this domain into FR/CDR regions, twice: the regions' bases, then their amino acids,
+    /// frameshifts repaired, and the strand the domain was read on, which the bases are from.
+    /// `sequence` must be the read this result was numbered from, as given: the codon spans index
+    /// into it (into its reverse complement on [`Strand::Reverse`]). On the reverse strand the
+    /// bases come from the reverse complement, which is written with T: an RNA read gets T there,
+    /// not U.
+    ///
+    /// As in [`Annotator::segment`](super::Annotator::segment), the bases before and after the
+    /// domain are the `prefix` and `postfix` of the bases.
+    ///
+    /// An error when `sequence` isn't a valid read, as for
+    /// [`Annotator::segment`](super::Annotator::segment).
+    pub fn segment(
+        &self,
+        sequence: &str,
+    ) -> Result<(SegmentResult, SegmentResult, Strand), SequenceError> {
+        let sequence = DnaSequence::new(sequence)?;
+
+        Ok(self.segment_of_sequence(&sequence, 0..sequence.len()))
+    }
+
+    /// [`NumberingResult::segment`] of `sequence`, already checked, where this domain owns the bases
+    /// in `flanks` (on `strand`): the bases of `flanks` before and after the domain are its prefix
+    /// and postfix. A read with several domains splits it between them, so that every base lands
+    /// in exactly one domain.
+    pub(super) fn segment_of_sequence(
+        &self,
+        sequence: &DnaSequence,
+        flanks: Range<usize>,
+    ) -> (SegmentResult, SegmentResult, Strand) {
         // Each codon's bases and amino acid go to the segment its position is in
         let mut bases: [String; 9] = Default::default();
         let mut amino_acids: [String; 9] = Default::default();
@@ -66,11 +96,12 @@ impl NumberingResult {
             amino_acids[segment].push(amino_acid);
         }
 
-        (
-            segment_result(bases),
-            segment_result(amino_acids),
-            self.strand,
-        )
+        let mut bases = segment_result(bases);
+        let seq = sequence.sequence(self.strand);
+        bases.prefix = seq[flanks.start..self.query_start].to_string();
+        bases.postfix = seq[self.query_end + 1..flanks.end].to_string();
+
+        (bases, segment_result(amino_acids), self.strand)
     }
 }
 

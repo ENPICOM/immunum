@@ -151,13 +151,7 @@ impl Annotator {
         let sequence = DnaSequence::new(sequence)?;
 
         let numbering = self.best_domain(&sequence)?.numbered_as(self.scheme);
-        let (mut dna_seg_result, aa_seg_result, strand) = numbering.segment(&sequence);
-
-        let seq = sequence.sequence(numbering.strand);
-        dna_seg_result.prefix = seq[0..numbering.query_start].to_string();
-        dna_seg_result.postfix = seq[numbering.query_end + 1..seq.len()].to_string();
-
-        Ok((dna_seg_result, aa_seg_result, strand))
+        Ok(numbering.segment_of_sequence(&sequence, 0..sequence.len()))
     }
 
     /// Every domain in `sequence` numbered under this annotator's scheme, ordered by position; see
@@ -192,13 +186,9 @@ impl Annotator {
                 } else {
                     numbering.query_end + 1
                 };
-                let (mut dna_seg_result, aa_seg_result, strand) = numbering.segment(&sequence);
-                let seq = sequence.sequence(numbering.strand);
-                dna_seg_result.prefix = seq[start..numbering.query_start].to_string();
-                dna_seg_result.postfix = seq[numbering.query_end + 1..end].to_string();
-
+                let segments = numbering.segment_of_sequence(&sequence, start..end);
                 start = end;
-                (dna_seg_result, aa_seg_result, strand)
+                segments
             })
             .collect())
     }
