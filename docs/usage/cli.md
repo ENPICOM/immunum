@@ -33,7 +33,7 @@ Both commands take the same options.
 | `--min-confidence` | Number in [0, 1]. A sequence whose alignment confidence is below it gets an error record with `error_kind` `low_confidence` | `0.5` |
 | `--all-domains` | Flag. Number or segment every variable domain in each sequence (for example both domains of an scFv), one record per domain, with a 0-based `domain` column or field. With `segment`, every residue lands in exactly one domain's regions. A sequence without a domain gets one error record | off |
 | `-n`, `--nucleotide` | Flag. Read the sequences as DNA or RNA and number them codon by codon, on both strands, repairing frameshifts. Changes the output; see [Nucleotide sequences](#nucleotide-sequences-experimental) | off |
-| `--no-repair` | Flag, with `--nucleotide` only. Read every codon as three bases, without repairing frameshifts | off |
+| `--no-repair` | Flag, with `--nucleotide` only. Read every codon as three bases, without repairing or detecting frameshifts | off |
 | `--forward-only` | Flag, with `--nucleotide` only. Align only the sequence as given, not its reverse complement | off |
 
 ## Input
@@ -157,7 +157,7 @@ See [Multiple domains](../concepts.md#multiple-domains).
 
 ## Nucleotide sequences (experimental)
 
-`--nucleotide` (`-n`) reads each sequence as DNA or RNA, with the same chains, scheme and minimum confidence. A read is aligned codon by codon, both as given and as its reverse complement, and frameshifts are repaired as it aligns, so a read with a lost or extra base gets the positions its protein would get. `--forward-only` aligns only the read as given; `--no-repair` reads every codon as three bases.
+`--nucleotide` (`-n`) reads each sequence as DNA or RNA, with the same chains, scheme and minimum confidence. A read is aligned codon by codon, both as given and as its reverse complement, and frameshifts are repaired as it aligns, so a read with a lost or extra base gets the positions its protein would get. `--forward-only` aligns only the read as given; `--no-repair` reads every codon as three bases. Without frameshift repair, frameshifts aren't detected either: a read with a lost or extra base is numbered in the frame that aligns best, the codons after the error are read in the wrong frame, the `frameshift` column stays empty, and `is_productive` comes only from stop codons in that frame.
 
 A read must be 90 to 30,000 bases of A, C, G, T, U and N, upper or lower case; anything else gets an `invalid_sequence` error record. Input is read as for amino acids.
 
@@ -172,7 +172,7 @@ TSV has one row per numbered codon. The first six columns are as for amino acids
 | 8 | `codon_end` | index after the codon's last base (end exclusive), on `strand` |
 | 9 | `frameshift` | empty, or the frameshift repaired at this codon: `insertion` or `deletion` and how many bases the read gained or lost, such as `deletion 1` |
 | 10 | `strand` | `forward` for the read as given, `reverse` for its reverse complement |
-| 11 | `is_productive` | `false` if the domain has a frameshift or a stop codon |
+| 11 | `is_productive` | `false` if the domain has a repaired frameshift or a stop codon; with `--no-repair`, only a stop codon |
 | 12 | `error` | empty, or the error message |
 | 13 | `error_kind` | empty, or the error kind |
 

@@ -307,7 +307,7 @@ export interface NucleotideNumberingResult {
     frameshifts: Frameshift[] | null;
     /** The domain's amino acids, one per position, in order, frameshifts repaired: `*` for a stop codon, `X` for a codon that can't be translated. Null on failure. */
     translated: string | null;
-    /** False when the domain has a frameshift or a stop codon. Null on failure. */
+    /** False when the domain has a repaired frameshift or a stop codon. Without frameshift repair, frameshifts aren't detected, so only stop codons count. Null on failure. */
     isProductive: boolean | null;
     /** Error message if numbering failed, null on success. */
     error: string | null;
@@ -337,8 +337,9 @@ export type NucleotideSegments = [SegmentationResult, SegmentationResult, Strand
  * @param minConfidence - Optional minimum alignment confidence in `[0, 1]`, as for
  *   {@link Annotator}. Defaults to `0.5` when `null` or omitted.
  * @param repairFrameshifts - Whether a codon may have 1, 2, 4 or 5 bases, which repairs a
- *   frameshift and reports it in `frameshifts`. Without it, every codon has 3 bases. Defaults to
- *   `true` when `null` or omitted.
+ *   frameshift and reports it in `frameshifts`. Without it, every codon has 3 bases and frameshifts
+ *   aren't detected: a read with a lost or extra base is numbered in the frame that aligns best, and
+ *   `isProductive` comes only from stop codons. Defaults to `true` when `null` or omitted.
  * @param reverseComplement - Whether a read is aligned on its reverse complement as well as on the
  *   read as given, keeping the strand that aligns best. Without it, only the read as given is
  *   aligned. Defaults to `true` when `null` or omitted.

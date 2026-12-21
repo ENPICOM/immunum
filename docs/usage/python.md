@@ -126,7 +126,7 @@ assert result.is_productive
 damaged = read[:217] + read[218:]
 result = annotator.number(damaged)
 assert result.frameshifts == [Frameshift(position="81", kind="deletion", length=1, imputed=False)]
-assert not result.is_productive  # a frameshift or a stop codon
+assert not result.is_productive  # a repaired frameshift or a stop codon
 ```
 
 `segment` returns three things: each region's bases, its amino acids, and the strand the domain was
@@ -159,7 +159,10 @@ assert "".join("".join(bases.as_dict().values()) for bases, _, _ in domains) == 
 ```
 
 `repair_frameshifts=False` keeps every codon at three bases, and `reverse_complement=False` aligns
-only the read as given. A read must be 90 to 30,000 bases of A, C, G, T, U and N. Lowercase
+only the read as given. Without frameshift repair, frameshifts aren't detected either: a read with a
+lost or extra base is numbered in the frame that aligns best, the codons after the error are read in
+the wrong frame, `frameshifts` stays empty, and `is_productive` comes only from stop codons in that
+frame. A read must be 90 to 30,000 bases of A, C, G, T, U and N. Lowercase
 bases are accepted too, but a read holding any is copied to uppercase first, so uppercase reads
 are a little faster.
 A read that can't be numbered gives a result with `error` and `error_kind` set, as with

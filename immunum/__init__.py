@@ -438,7 +438,9 @@ class NucleotideNumberingResult:
     """The domain's amino acids, one per position, in order, frameshifts repaired: ``*``
     for a stop codon, ``X`` for a codon that can't be translated. ``None`` on failure."""
     is_productive: Optional[bool]
-    """``False`` when the domain has a frameshift or a stop codon. ``None`` on failure."""
+    """``False`` when the domain has a repaired frameshift or a stop codon. Without
+    frameshift repair, frameshifts aren't detected, so only stop codons count. ``None`` on
+    failure."""
     error: Optional[str]
     """Why the sequence couldn't be numbered, or ``None`` on success."""
     error_kind: Optional[str]
@@ -477,7 +479,9 @@ class NucleotideAnnotator:
             as for `Annotator`. Defaults to ``0.5``.
         repair_frameshifts: Whether a codon may have 1, 2, 4 or 5 bases, which repairs a
             frameshift and reports it in ``frameshifts``. Without it, every codon has 3
-            bases. Defaults to ``True``.
+            bases and frameshifts aren't detected: a read with a lost or extra base is
+            numbered in the frame that aligns best, and ``is_productive`` comes only from
+            stop codons. Defaults to ``True``.
         reverse_complement: Whether a read is aligned on its reverse complement as well
             as on the read as given, keeping the strand that aligns best. Without it, only
             the read as given is aligned. Defaults to ``True``.

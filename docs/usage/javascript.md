@@ -88,7 +88,7 @@ result.isProductive;         // true
 // One base lost in FR3: the codon at position 81 has two bases, and the frame continues after it
 const damaged = annotator.number(read.slice(0, 217) + read.slice(218));
 damaged.frameshifts;  // [{ position: "81", kind: "deletion", length: 1, imputed: false }]
-damaged.isProductive; // false: a frameshift or a stop codon
+damaged.isProductive; // false: a repaired frameshift or a stop codon
 
 // segment returns each region's bases, its amino acids, and the strand
 const [bases, aminoAcids, strand] = annotator.segment(read);
@@ -108,7 +108,9 @@ and `postfix`, since the bases around the domain aren't translated. `numberDomai
 The fourth and fifth constructor arguments are `repairFrameshifts` and `reverseComplement`, both
 `true` when omitted: `new NucleotideAnnotator(["ig"], "imgt", null, false)` keeps every codon at
 three bases, and `new NucleotideAnnotator(["ig"], "imgt", null, true, false)` aligns only the read
-as given. A read must be 90 to 30,000 bases of A, C, G, T, U and N. Lowercase bases are accepted
+as given. Without frameshift repair, frameshifts aren't detected either: a read with a lost or extra
+base is numbered in the frame that aligns best, the codons after the error are read in the wrong
+frame, `frameshifts` stays empty, and `isProductive` comes only from stop codons in that frame. A read must be 90 to 30,000 bases of A, C, G, T, U and N. Lowercase bases are accepted
 too, but a read holding any is copied to uppercase first, so uppercase reads are a little faster.
 A read that can't be numbered gives a result with `error` and `errorKind` set; from `segment` and
 `segmentDomains`, both results have them and the strand is `null`. Free a `NucleotideAnnotator`

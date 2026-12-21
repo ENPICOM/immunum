@@ -50,7 +50,8 @@ class _NucleotideAnnotator:
             min_confidence: Minimum confidence score (0.0–1.0) below which
                 sequences are treated as unrecognized.
             repair_frameshifts: Whether codons of 1, 2, 4 or 5 bases repair
-                frameshifts; without it every codon has 3 bases.
+                frameshifts; without it every codon has 3 bases and frameshifts
+                aren't detected.
             reverse_complement: Whether a read is aligned on its reverse complement
                 as well as on the read as given.
         """

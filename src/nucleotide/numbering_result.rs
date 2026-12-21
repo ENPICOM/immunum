@@ -39,7 +39,8 @@ pub struct NumberingResult {
     pub codon_spans: Vec<Range<usize>>,
     /// Each position's amino acid, frameshifts repaired
     pub translated: String,
-    /// False if the domain has a frameshift or a stop codon
+    /// False if the domain has a repaired frameshift or a stop codon. Without frameshift repair,
+    /// frameshifts aren't detected, so only stop codons count
     pub is_productive: bool,
 }
 

@@ -96,7 +96,8 @@ pub struct Annotator {
 
 impl Annotator {
     /// An annotator for `chains` under `scheme`. With `repair_frameshifts`, codons of 1, 2, 4 or 5
-    /// bases repair frameshifts; without it, every codon is 3 bases. With `reverse_complement`, a
+    /// bases repair frameshifts; without it, every codon is 3 bases and frameshifts aren't detected,
+    /// so `is_productive` comes only from stop codons. With `reverse_complement`, a
     /// read is aligned on both strands, the read as given and its reverse complement; without it,
     /// only as given.
     pub fn new(

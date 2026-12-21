@@ -56,7 +56,7 @@ struct AnnotateArgs {
     /// strands, repairing frameshifts
     #[arg(short, long)]
     nucleotide: bool,
-    /// With --nucleotide: read every codon as three bases, without repairing frameshifts
+    /// With --nucleotide: read every codon as three bases, without repairing or detecting frameshifts
     #[arg(long, requires = "nucleotide")]
     no_repair: bool,
     /// With --nucleotide: align only the sequence as given, not its reverse complement

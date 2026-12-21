@@ -125,7 +125,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The codon spans, `query_start` and `query_end` are indexes into the read on `strand`: on
 `Strand::Reverse`, into its reverse complement. The two bools of `Annotator::new` are
 `repair_frameshifts` (false: every codon is three bases) and `reverse_complement` (false: only the
-read as given is aligned). `number_domains`, `segment_domains` and `domains` work as in protein
+read as given is aligned). Without frameshift repair, frameshifts aren't detected either: a read with
+a lost or extra base is numbered in the frame that aligns best, the codons after the error are read
+in the wrong frame, `frameshifts` stays empty, and `is_productive` comes only from stop codons in that
+frame. `number_domains`, `segment_domains` and `domains` work as in protein
 mode, with every domain on one strand. A read must be 90 to 30,000 bases of A, C, G, T, U and N, upper
 or lower case.
 
