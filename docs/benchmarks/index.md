@@ -8,14 +8,29 @@ hide:
 
 ## Current accuracy
 
-immunum's own validation, re-run for every change to the numbering (`cargo run --release
---features dev-tools --bin benchmark`, which writes `BENCHMARKS.toml`). Each chain's reference
-set in `fixtures/validation` is numbered under each scheme and compared residue by residue with
-its reference numbering: "Numbered exactly" counts sequences with every position right, "Residues
-correct" counts residues. Only IMGT numbers TCR chains (A, B, G, D). For how the antibody
-references were made, see [Ground-truth labelling](#ground-truth-labelling).
+immunum is validated against two reference sets in
+[`fixtures/validation`](https://github.com/ENPICOM/immunum/tree/main/fixtures/validation) on every
+change: each sequence is numbered and compared residue by residue with its reference numbering.
+"Numbered exactly" counts sequences with every position right, "Residues correct" counts residues.
+Every pull request lists the sequences it numbers better or worse, and fails if any gets worse
+without being accepted.
 
-<!-- benchmark-accuracy -->
+### IMGT/3Dstructure-DB
+
+IMGT's own IMGT numbering of the IG and TR structures in the PDB, curated by IMGT rather than taken
+from a numbering tool: the [reference immunum is measured against](#ground-truth). Each domain is
+numbered twice, alone and inside its full chain as deposited in the PDB, with tags and constant
+domains.
+
+<!-- validation-imgt3d -->
+
+### ANARCI/AntPack agreement
+
+The earlier reference, and the only one for the Kabat, Chothia, Martin and AHo schemes: antibody
+structures where ANARCI and AntPack agree, and TCR chains numbered by ANARCI. It measures agreement
+with those tools rather than correctness. Only IMGT numbers TCR chains (A, B, G, D).
+
+<!-- validation-anarci-antpack -->
 
 ## Comparison with other tools
 

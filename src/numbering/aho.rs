@@ -2,7 +2,7 @@
 //!
 //! Derived from the ANARCI `number_aho` scheme (see `anarci_source_files/schemes.py`,
 //! `number_aho` + `_number_regions`) and validated against the consensus fixtures in
-//! `fixtures/validation/ab_*_aho.csv`.
+//! `fixtures/validation/anarci_antpack` (AHo rows).
 //!
 //! AHo spans positions 1-149. Unlike Kabat/Chothia/Martin it gaps its CDRs symmetrically
 //! around a centre, with chain-specific CDR1 deletion orders. The rule windows follow

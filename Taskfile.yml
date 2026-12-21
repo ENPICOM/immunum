@@ -253,6 +253,32 @@ tasks:
         desc: "Produce plots from benchmark results"
         cmd: uv run --script scripts/plots.py
 
+    validate:
+        desc: "Number every reference set in fixtures/validation and update BENCHMARKS.toml"
+        cmds:
+            - cargo run --profile validate --features dev-tools --bin validate -- run
+            - cargo run --profile validate --features dev-tools --bin validate -- summary
+
+    validate-diff:
+        desc: "List the reference sequences numbered better or worse than on BASE (default main), e.g. task validate-diff BASE=v2.1.1"
+        vars:
+            BASE: '{{.BASE | default "main"}}'
+            WORKTREE: "{{.ROOT_DIR}}/target/validation/base"
+        cmds:
+            - cargo run --profile validate --features dev-tools --bin validate -- run
+            - git worktree add --force --detach {{.WORKTREE}} {{.BASE}}
+            - defer: git worktree remove --force {{.WORKTREE}}
+            # Its own target directory, kept between runs so the base builds incrementally
+            - >-
+                cd {{.WORKTREE}} && CARGO_TARGET_DIR={{.ROOT_DIR}}/target/validation/base-target
+                cargo run --profile validate --features dev-tools --bin validate --
+                run --output {{.ROOT_DIR}}/target/validation/base.tsv
+            - cargo run --profile validate --features dev-tools --bin validate -- diff target/validation/base.tsv
+
+    validate-show:
+        desc: "Show the numbering of reference sequences next to the reference, e.g. task validate-show -- imgt3d 1NFD_A_0 --input full"
+        cmd: cargo run --profile validate --features dev-tools --bin validate -- show {{.CLI_ARGS}}
+
     default:
         cmds:
             - task --list-all

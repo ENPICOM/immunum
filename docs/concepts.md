@@ -195,7 +195,7 @@ print(round(unfiltered.number(gfp).confidence, 3))  # 0.128
 
 ### Choosing a value
 
-Scores of the bundled validation sequences (`fixtures/validation`), numbered with
+Scores of the ANARCI/AntPack validation sequences (`fixtures/validation/anarci_antpack`), numbered with
 `chains=["all"]`:
 
 | Chain | Sequences | Lowest | Median | Below 0.5 |

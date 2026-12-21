@@ -68,8 +68,6 @@ pub mod types;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod io;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod validation;
 #[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
 pub mod cli;
 
@@ -89,8 +87,6 @@ pub use types::{scheme_supports_chain, Chain, Insertion, NumberingRule, Position
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use io::{read_fasta, read_input, NumberedRecord, OutputFormat, Record, SegmentedRecord};
-#[cfg(not(target_arch = "wasm32"))]
-pub use validation::{load_validation_csv, validate_entry, ValidationEntry, ValidationResult};
 
 #[cfg(any(feature = "python", feature = "polars"))]
 mod python;

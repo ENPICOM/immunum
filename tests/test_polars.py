@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import rtoml
 from pathlib import Path
 
 import pytest
@@ -13,74 +12,6 @@ import immunum.polars as imp  # noqa: E402
 
 # The errors every interface reports, with their kinds and messages
 ERROR_CASES = json.loads((Path(__file__).parent / "error_cases.json").read_text())
-
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "validation"
-BENCHMARKS = Path(__file__).parent.parent / "BENCHMARKS.toml"
-META_COLS = {"header", "sequence", "species"}
-
-# (fixture_stem, chains, scheme, benchmark_key)
-VALIDATION_FIXTURES = [
-    ("ab_H_imgt", ["IGH"], "IMGT", "imgt.H"),
-    ("ab_K_imgt", ["IGK"], "IMGT", "imgt.K"),
-    ("ab_L_imgt", ["IGL"], "IMGT", "imgt.L"),
-    ("ab_H_kabat", ["IGH"], "Kabat", "kabat.H"),
-    ("ab_K_kabat", ["IGK"], "Kabat", "kabat.K"),
-    ("ab_L_kabat", ["IGL"], "Kabat", "kabat.L"),
-    ("ab_H_chothia", ["IGH"], "Chothia", "chothia.H"),
-    ("ab_K_chothia", ["IGK"], "Chothia", "chothia.K"),
-    ("ab_L_chothia", ["IGL"], "Chothia", "chothia.L"),
-    ("ab_H_martin", ["IGH"], "Martin", "martin.H"),
-    ("ab_K_martin", ["IGK"], "Martin", "martin.K"),
-    ("ab_L_martin", ["IGL"], "Martin", "martin.L"),
-    ("ab_H_aho", ["IGH"], "Aho", "aho.H"),
-    ("ab_K_aho", ["IGK"], "Aho", "aho.K"),
-    ("ab_L_aho", ["IGL"], "Aho", "aho.L"),
-    # ("tcr_A_imgt", ["TRA"], "IMGT", "imgt.A"),
-    # ("tcr_B_imgt", ["TRB"], "IMGT", "imgt.B"),
-    ("tcr_G_imgt", ["TRG"], "IMGT", "imgt.G"),
-    ("tcr_D_imgt", ["TRD"], "IMGT", "imgt.D"),
-]
-
-
-def get_benchmark_threshold(benchmark_key: str) -> float:
-    """Return the known perfect_pct from BENCHMARKS.toml for the given key."""
-    with open(BENCHMARKS) as f:
-        data = rtoml.load(f)
-    section, chain = benchmark_key.split(".")
-    return data[section][chain]["perfect_pct"]
-
-
-def compare_fixture(csv_path: Path, chains: list[str], scheme: str) -> tuple[int, int]:
-    # no cover: start
-    """Returns (mismatches, total) for a validation fixture."""
-    df = polars.read_csv(csv_path, infer_schema=False)
-    position_cols = [c for c in df.columns if c not in META_COLS]
-
-    result = df.select(
-        [
-            "header",
-            "sequence",
-            *position_cols,
-            imp.number(
-                polars.col("sequence"), chains=chains, scheme=scheme, min_confidence=0.0
-            ).alias("numbered"),
-        ]
-    )
-
-    mismatches = 0
-    for row in result.iter_rows(named=True):
-        expected = {pos: aa for pos in position_cols if (aa := row[pos])}
-        numbered = row["numbered"]
-        if numbered is None or numbered["numbering"] is None:
-            mismatches += 1
-            continue
-        got = {r["position"]: r["residue"] for r in numbered["numbering"]}
-        if got != expected:
-            mismatches += 1
-
-    # no cover: stop
-    return mismatches, result.height
-
 
 SEQ = "SALTQPPAVSGTPGQRVTISCSGSDIGRRSVNWYQQFPGTAPKLLIYSNDQRPSVVPDRFSGSKSGTSASLAISGLQSEDEAEYYCAAWDDSLAVFGGGTQLTVGQPKA"
 IGH_SEQ = "QVQLVQSGAEVKRPGSSVTVSCKASGGSFSTYALSWVRQAPGRGLEWMGGVIPLLTITNYAPRFQGRITITADRSTSTAYLELNSLRPEDTAVYYCAREGTTGKPIGAFAHWGQGTLVTVSS"
@@ -134,25 +65,6 @@ class TestPolarsNumber:
         canonical = numbering(["IGH", "IGK", "IGL"], "IMGT")
         assert numbering(["ig"], "i") == canonical
         assert numbering(["heavy", "k", "lambda"], "imgt") == canonical
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize(
-    "stem,chains,scheme,benchmark_key",
-    VALIDATION_FIXTURES,
-    ids=[s for s, *_ in VALIDATION_FIXTURES],
-)
-class TestValidationFixtures:
-    def test_accuracy(self, stem, chains, scheme, benchmark_key):
-        csv_path = FIXTURES / f"{stem}.csv"
-        mismatches, total = compare_fixture(csv_path, chains, scheme)
-        perfect = total - mismatches
-        perfect_pct = 100 * perfect / total
-        threshold = get_benchmark_threshold(benchmark_key)
-        assert round(perfect_pct, 2) >= threshold, (
-            f"{stem}: {mismatches}/{total} mismatched "
-            f"({perfect_pct:.2f}% perfect, expected >= {threshold}%)"
-        )
 
 
 class TestPolarsSegment:

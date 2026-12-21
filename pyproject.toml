@@ -54,7 +54,6 @@ test = [
     "pytest-markdown-docs>=0.9.1",
     "pytest-xdist>=3.8.0",
     "pytest>=8.4.2",
-    "rtoml>=0.14.0",
 ]
 dev = [
     { include-group = "test" },
@@ -110,7 +109,6 @@ immunum-rs = { workspace = true }
 
 
 [tool.pytest.ini_options]
-markers = ["slow: mark test as slow (requires full validation fixtures)"]
 addopts = "--markdown-docs --doctest-modules --ignore=docs/assets/wasm"
 testpaths = ["docs", "tests", "immunum"]
 

@@ -3,7 +3,8 @@
 - `<!-- typescript-declarations -->` becomes the TypeScript declarations of the npm package: the
   web bundle's `immunum.d.ts` (built by `task build-wasm-web`, which `task docs-build` runs first)
   without wasm-bindgen's loader functions, which the Node.js package doesn't have.
-- `<!-- benchmark-accuracy -->` becomes a table of the per-scheme accuracy in BENCHMARKS.toml.
+- `<!-- validation-imgt3d -->` and `<!-- validation-anarci-antpack -->` become tables of immunum's
+  accuracy on those reference sets, from BENCHMARKS.toml.
 - `<!-- immunum-version -->` becomes the version the site documents, which mkdocs_version.py
   reads from Cargo.toml; that hook must run first.
 - A page that only includes one file through pymdownx.snippets, such as the changelog, gets an
@@ -58,23 +59,46 @@ def typescript_declarations() -> str:
     return f"```ts\n{body.strip()}\n```"
 
 
-def benchmark_accuracy() -> str:
+def accuracy_cells(r: dict) -> str:
+    return (
+        f"{r['perfect_pct']:.2f}% ({r['perfect_sequences']:,}) "
+        f"| {r['overall_accuracy']:.2f}%"
+    )
+
+
+def validation_imgt3d() -> str:
     results = tomllib.loads(BENCHMARKS.read_text())
+    inputs = results["imgt3d"]["imgt"]
+    rows = [
+        "| Chain | Domains | Domain alone: numbered exactly | Residues correct "
+        "| Full chain: numbered exactly | Residues correct |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for chain in CHAINS:
+        if chain in inputs["domain"]:
+            domain, full = inputs["domain"][chain], inputs["full"][chain]
+            rows.append(
+                f"| {chain} | {domain['total_sequences']:,} | {accuracy_cells(domain)} "
+                f"| {accuracy_cells(full)} |"
+            )
+    return f"Last run: {results['last_updated']}.\n\n" + "\n".join(rows)
+
+
+def validation_anarci_antpack() -> str:
+    schemes = tomllib.loads(BENCHMARKS.read_text())["anarci_antpack"]
     rows = [
         "| Scheme | Chain | Sequences | Numbered exactly | Residues correct |",
         "|---|---|---:|---:|---:|",
     ]
     for scheme, label in SCHEMES.items():
+        chains = schemes.get(scheme, {}).get("domain", {})
         for chain in CHAINS:
-            r = results.get(scheme, {}).get(chain)
-            if r is None:
-                continue
-            rows.append(
-                f"| {label} | {chain} | {r['total_sequences']:,} "
-                f"| {r['perfect_pct']:.2f}% ({r['perfect_sequences']:,}) "
-                f"| {r['overall_accuracy']:.2f}% |"
-            )
-    return f"Last run: {results['last_updated']}.\n\n" + "\n".join(rows)
+            if chain in chains:
+                r = chains[chain]
+                rows.append(
+                    f"| {label} | {chain} | {r['total_sequences']:,} | {accuracy_cells(r)} |"
+                )
+    return "\n".join(rows)
 
 
 def on_page_markdown(
@@ -88,8 +112,12 @@ def on_page_markdown(
         markdown = markdown.replace(
             "<!-- immunum-version -->", config.extra["immunum_version"]
         )
-    if "<!-- benchmark-accuracy -->" in markdown:
-        markdown = markdown.replace("<!-- benchmark-accuracy -->", benchmark_accuracy())
+    for marker, table in (
+        ("<!-- validation-imgt3d -->", validation_imgt3d),
+        ("<!-- validation-anarci-antpack -->", validation_anarci_antpack),
+    ):
+        if marker in markdown:
+            markdown = markdown.replace(marker, table())
 
     lines = [line for line in markdown.splitlines() if line.strip()]
     included = {m.group(1) for line in lines if (m := SNIPPET.match(line.strip()))}

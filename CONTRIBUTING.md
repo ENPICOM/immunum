@@ -67,14 +67,27 @@ task docs-build  # strict build into site/, which fails on broken links
 - Python code blocks in `README.md` and `docs/` run as tests (`pytest-markdown-docs`), so their
   output comments must be real.
 
-### Benchmarking
+### Validation
 
-The validation tools in `src/bin` read the fixtures in a checkout, so they're behind the `dev-tools` feature and not installed with the CLI. `benchmark` writes the per-scheme accuracy in `BENCHMARKS.toml`; `debug-validation <CHAIN> [SCHEME] [HEADER]` shows the alignments behind each mismatch:
+Correctness is validated on the core library only: the bindings test their own input and output,
+not the numbering again. `src/bin/validate` numbers every reference set in `fixtures/validation`
+(each a directory with a `domains.tsv` and a README on where its numbering comes from) and compares
+it residue by residue. It's behind the `dev-tools` feature, so it isn't installed with the CLI.
 
 ```bash
-cargo run --release --features dev-tools --bin benchmark
-cargo run --release --features dev-tools --bin debug-validation -- H kabat
+task validate        # number every set and update BENCHMARKS.toml
+task validate-diff   # list the sequences numbered better or worse than on main (BASE=<ref> for another)
+task validate-show -- imgt3d 1NFD_A_0 --input full   # one sequence's numbering next to the reference
+task validate-show -- anarci_antpack --scheme kabat --chain H   # every H sequence not numbered exactly
 ```
+
+On a pull request, the Validation workflow does the same comparison against the base and lists the
+changed sequences in its job summary. A sequence numbered worse fails it, unless the pull request
+has the `accuracy-change` label; a change that trades a few sequences for more is fine, but it has
+to be a decision. It also checks that `BENCHMARKS.toml` matches the numbering, so commit it after
+`task validate`.
+
+### Benchmarking
 
 There are multiple benchmarks in the repository. For full list, see `task | grep benchmark`:
 
@@ -114,16 +127,13 @@ src/
 ├── python.rs        # Python bindings (pyo3)
 ├── polars.rs        # Polars plugin expressions
 ├── wasm.rs          # JavaScript bindings (wasm-bindgen) and TypeScript types
-├── validation.rs    # Validation utilities
-└── bin/
-    ├── benchmark.rs       # Validation metrics report
-    └── debug_validation.rs # Alignment mismatch visualization
+└── bin/validate/    # Validation against the reference sets (run, summary, diff, show)
 benches/             # Criterion and Python speed/correctness benchmarks
 resources/
 ├── consensus/         # Consensus CSVs built from IMGT/GENE-DB (compiled into scoring matrices)
 └── benchmark_results/ # Benchmark CSVs the plots on the benchmarks page are made from
 fixtures/
-├── validation/      # Reference numberings (ANARCI-numbered; TRD follows IMGT's TRDV gapping)
+├── validation/      # Reference sets: imgt3d (IMGT/3Dstructure-DB) and anarci_antpack
 ├── ig.fasta         # Example antibody sequences
 └── ig.tsv           # Example TSV input
 docs/                # Documentation site pages, the demo's script and styles
