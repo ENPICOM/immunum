@@ -698,7 +698,8 @@ def segment_nucleotide(
     `postfix`, `error` and `error_kind`. `bases` holds each region's bases on `strand`, and they
     join back into the read on that strand; `amino_acids` holds their amino acids, frameshifts
     repaired. The bases around the domain aren't translated, so only `bases` has them, in
-    `prefix` and `postfix`. On failure, `bases` and `amino_acids` both have `error` and
+    `prefix` and `postfix`. On `"reverse"` the bases come from the reverse complement, which is
+    written with T: an RNA read gets T there, not U. On failure, `bases` and `amino_acids` both have `error` and
     `error_kind` set and every region null, and `strand` is null.
 
     Pass either the names or a prebuilt `annotator`, as for `number_nucleotide`.

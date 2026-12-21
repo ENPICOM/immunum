@@ -370,7 +370,7 @@ export class NucleotideAnnotator {
      * result with `error` and `errorKind` set, as for {@link Annotator.numberDomains}.
      */
     numberDomains(sequence: string): NucleotideNumberingResult[];
-    /** Split a nucleotide read into FR/CDR regions, twice: the regions' bases and their amino acids, with the strand; see {@link NucleotideSegments}. */
+    /** Split a nucleotide read into FR/CDR regions, twice: the regions' bases and their amino acids, with the strand; see {@link NucleotideSegments}. On `"reverse"` the bases come from the reverse complement, which is written with T: an RNA read gets T there, not U. */
     segment(sequence: string): NucleotideSegments;
     /**
      * Split every variable domain in a nucleotide read into FR/CDR regions. One

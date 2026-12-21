@@ -589,7 +589,8 @@ class NucleotideAnnotator:
             for its reverse complement, as `NucleotideNumberingResult.strand`. The bases
             before and after the domain aren't translated, so only ``bases`` has them, as
             ``prefix`` and ``postfix``; the regions of ``bases`` in order rebuild the read
-            on ``strand``. On failure, both results have ``error`` and ``error_kind`` set
+            on ``strand``. On ``"reverse"`` the bases come from the reverse complement,
+            which is written with T: an RNA read gets T there, not U. On failure, both results have ``error`` and ``error_kind`` set
             and all region fields ``None``, and ``strand`` is ``None``.
         """
         return _nucleotide_segments(self._annotator.segment(sequence))

@@ -142,7 +142,8 @@ impl Annotator {
     /// Segment a sequence into FR/CDR regions, twice: the regions' bases, then their amino acids,
     /// frameshifts repaired, and the strand the domain was read on, which the bases are from. The
     /// bases around the domain aren't translated, so only the bases have them, in the prefix and
-    /// postfix.
+    /// postfix. On the reverse strand the bases come from the reverse complement, which is written
+    /// with T: an RNA read gets T there, not U.
     pub fn segment(
         &self,
         sequence: &str,
