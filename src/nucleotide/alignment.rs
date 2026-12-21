@@ -303,6 +303,12 @@ impl BestDirection {
 ///
 /// Leading/trailing gaps in the consensus and query are free (semi-global).
 /// Returns the optimal [`Alignment`] with scored positions.
+///
+/// # Panics
+///
+/// If `query` has fewer than 2 bases. A query too short for a codon isn't checked for, to keep
+/// the check out of every alignment; [`crate::nucleotide::Annotator`] only aligns reads of 90 bases
+/// or more.
 pub fn align(
     query: &str,
     repair_frameshifts: bool,
