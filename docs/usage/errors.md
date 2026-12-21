@@ -26,7 +26,9 @@ an invalid one, gives a single result with the error set.
 
 `NucleotideAnnotator` (experimental) counts bases instead of residues: a read is
 `invalid_sequence` when it is shorter than 90 or longer than 30,000 bases, or holds a character
-other than A, C, G, T, U or N. A domain of fewer than 30 residues (codons) is `domain_too_short`
+other than A, C, G, T, U or N. IUPAC ambiguity codes other than N (R, Y, S, W, K, M, B, D, H, V)
+are rejected too: replace them with N before numbering. A codon containing N translates to `X`.
+A domain of fewer than 30 residues (codons) is `domain_too_short`
 from every method, `number` and `segment` included, not only from `*_domains`.
 Lowercase bases are valid, but a read holding any is copied to uppercase first, so uppercase
 reads are faster.
