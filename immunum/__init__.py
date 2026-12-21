@@ -227,7 +227,8 @@ class Annotator:
         )
 
     def number(self, sequence: str) -> NumberingResult:
-        """Assign scheme-specific position numbers to every residue in a sequence.
+        """Assign scheme-specific position numbers to the residues of the variable domain
+        that aligns best in a sequence. Residues outside the domain aren't numbered.
 
         Args:
             sequence: Amino-acid sequence string (single-letter codes).

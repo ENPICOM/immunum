@@ -231,6 +231,12 @@ export class Annotator {
     free(): void;
     [Symbol.dispose](): void;
     constructor(chains: string[], scheme: string, minConfidence?: number | null);
+    /**
+     * Number the variable domain that aligns best in a sequence: each of the domain's residues
+     * under its position in `numbering`. A sequence that can't be numbered gives a result with
+     * `error` and `errorKind` set: `"low_confidence"` when no alignment reaches the minimum
+     * confidence, or `"invalid_sequence"`.
+     */
     number(sequence: string): NumberingResult;
     /**
      * Number every variable domain in a sequence, such as both domains of an scFv. One
@@ -246,6 +252,12 @@ export class Annotator {
      * tell a linker residue from the domain's own first residue.
      */
     numberDomains(sequence: string): NumberingResult[];
+    /**
+     * Split a sequence into FR/CDR regions: the residues before the domain as `prefix`, `fr1`–`fr4`
+     * and `cdr1`–`cdr3`, and the residues after it as `postfix`, so the regions in order rebuild
+     * the sequence. A sequence that can't be numbered gives a result with `error` and `errorKind`
+     * set, as for `number`.
+     */
     segment(sequence: string): SegmentationResult;
     /**
      * Split every variable domain in a sequence into FR/CDR regions. One
