@@ -89,19 +89,21 @@ to be a decision. It also checks that `BENCHMARKS.toml` matches the numbering, s
 
 ### Benchmarking
 
-There are multiple benchmarks in the repository. For full list, see `task | grep benchmark`:
+immunum's own speed is tracked on every push to main with [Bencher](https://bencher.dev):
+`benches/speed_benchmark.rs` (Criterion, `task benchmark-cli`) and `benches/bench_polars.py`
+(`task benchmark-speed-polars`).
+
+`benches/bench_comparison.py` compares immunum with AntPack, ANARCI and GRACER, which the
+`benchmark` dependency group pins. Each tool has one runner per core count, shared by its two
+commands: `accuracy` scores every tool on the IMGT/3Dstructure-DB set, and `speed` times them. The
+results go to `resources/benchmark_results/`, which the benchmarks page reads.
 
 ```bash
-$ task | grep benchmark
-* bencher-python:               Run Python benchmarks with bencher. Alerts are disabled, used only for tracking performance
-* bencher-rust:                 Run Criterion benchmarks with bencher
-* benchmark:                    Run all benchmarks and produce plots for them
-* benchmark-accuracy:           Accuracy benchmark across all fixtures (1k sequences, 7 rounds each)
-* benchmark-cli:                Speed benchmark using Criterion (benches/speed_benchmark.rs)
-* benchmark-comparison:         Speed + correctness benchmark: immunum vs antpack vs anarci (1k IGH sequences)
-* benchmark-speed:              Speed benchmark: sizes 100..1M, 3 rounds, H/imgt. Pass CLI_ARGS to filter tools, e.g. -- --tools immunum
-* benchmark-speed-polars:       Speed benchmark for immunum polars across all chain/scheme fixtures
-* plots:                        Produce plots from benchmark results
+task benchmark-accuracy   # accuracy per tool, chain and input
+task benchmark-disputes   # where IMGT disagrees with the tools, to review the reference set by
+task benchmark-headline   # 10,000 NGS antibody sequences, every tool on one core and on all
+task benchmark-speed      # time against batch size, 100 to 1,000,000 heavy chains
+task plots                # the plots on the benchmarks page, from the saved results
 ```
 
 ## Project structure

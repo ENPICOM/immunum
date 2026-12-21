@@ -5,12 +5,15 @@
   without wasm-bindgen's loader functions, which the Node.js package doesn't have.
 - `<!-- validation-imgt3d -->` and `<!-- validation-anarci-antpack -->` become tables of immunum's
   accuracy on those reference sets, from BENCHMARKS.toml.
+- `<!-- comparison-accuracy -->` becomes tables of every compared tool's accuracy on
+  IMGT/3Dstructure-DB, from resources/benchmark_results/results_accuracy.csv.
 - `<!-- immunum-version -->` becomes the version the site documents, which mkdocs_version.py
   reads from Cargo.toml; that hook must run first.
 - A page that only includes one file through pymdownx.snippets, such as the changelog, gets an
   "edit this page" link to that file instead of to its one-line wrapper.
 """
 
+import csv
 import re
 import sys
 from pathlib import Path
@@ -27,6 +30,13 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 TYPESCRIPT = ROOT / "docs" / "assets" / "wasm" / "immunum.d.ts"
 BENCHMARKS = ROOT / "BENCHMARKS.toml"
+COMPARISON_ACCURACY = ROOT / "resources" / "benchmark_results" / "results_accuracy.csv"
+TOOL_NAMES = {
+    "immunum": "immunum",
+    "antpack": "AntPack",
+    "anarci": "ANARCI",
+    "gracer": "GRACER",
+}
 
 # wasm-bindgen appends its loader after the declarations from src/wasm.rs; it starts here
 LOADER_START = "export type InitInput"
@@ -84,6 +94,42 @@ def validation_imgt3d() -> str:
     return f"Last run: {results['last_updated']}.\n\n" + "\n".join(rows)
 
 
+def comparison_accuracy() -> str:
+    with COMPARISON_ACCURACY.open() as f:
+        rows = list(csv.DictReader(f))
+    tools = [t for t in TOOL_NAMES if any(r["tool"] == t for r in rows)]
+    by_key = {(r["tool"], r["chain"], r["input"]): r for r in rows}
+    versions = ", ".join(
+        f"{TOOL_NAMES[t]} {next(r['version'] for r in rows if r['tool'] == t)}"
+        for t in tools
+    )
+    out = [f"Versions: {versions}."]
+    for kind, title in (("domain", "Domain alone"), ("full", "Full chain")):
+        out += [
+            "",
+            f"**{title}**, domains numbered exactly (residues correct):",
+            "",
+            "| Chain | Domains | " + " | ".join(TOOL_NAMES[t] for t in tools) + " |",
+            "|---|---:|" + "---:|" * len(tools),
+        ]
+        for chain in CHAINS:
+            cells = [by_key.get((t, chain, kind)) for t in tools]
+            present = [c for c in cells if c]
+            if not present:
+                continue
+            out.append(
+                f"| {chain} | {int(present[0]['domains']):,} | "
+                + " | ".join(
+                    f"{float(c['exact_pct']):.1f}% ({float(c['residues_pct']):.2f}%)"
+                    if c
+                    else "-"
+                    for c in cells
+                )
+                + " |"
+            )
+    return "\n".join(out)
+
+
 def validation_anarci_antpack() -> str:
     schemes = tomllib.loads(BENCHMARKS.read_text())["anarci_antpack"]
     rows = [
@@ -115,6 +161,7 @@ def on_page_markdown(
     for marker, table in (
         ("<!-- validation-imgt3d -->", validation_imgt3d),
         ("<!-- validation-anarci-antpack -->", validation_anarci_antpack),
+        ("<!-- comparison-accuracy -->", comparison_accuracy),
     ):
         if marker in markdown:
             markdown = markdown.replace(marker, table())

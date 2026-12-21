@@ -16,24 +16,18 @@ uv run --no-sync python -m scripts.generate_consensus
 
 ## generate_imgt3d_fixtures.py
 
-Builds the IMGT-numbering reference set in `fixtures/imgt3d/` from IMGT/3Dstructure-DB, IMGT's own numbering of
+Builds the IMGT-numbering reference set in `fixtures/validation/imgt3d/` from IMGT/3Dstructure-DB, IMGT's own numbering of
 the IG and TR structures in the PDB. It downloads IMGT's numbering files, the PDB SEQRES sequences and each
 chain's source organism into `.cache/imgt3d/`, keeps every V domain that IMGT numbers completely and that sits
 in one piece in its chain's SEQRES sequence, and keeps one copy of each unique domain.
 The inputs' checksums and the number of domains dropped for each reason are written to `manifest.json`.
+`task benchmark-disputes` lists where the numbering tools disagree with it, to review it by.
 
 ```bash
 uv run --no-sync python -m scripts.generate_imgt3d_fixtures
 ```
 
-## imgt3d_compare.py
+## plots.py
 
-Numbers the `fixtures/imgt3d/` reference set with immunum, ANARCI, AntPack and GRACER, and reports where each
-differs from IMGT. `predict` runs one tool (the others need their own environment); `report` prints accuracy
-per chain and input, plus the residues where every tool disagrees with IMGT and those where only
-immunum does.
-
-```bash
-uv run --no-sync python -m scripts.imgt3d_compare predict --tool immunum
-uv run --no-sync python -m scripts.imgt3d_compare report
-```
+Makes the plots on the benchmarks page from the CSVs in `resources/benchmark_results/`, which
+`benches/bench_comparison.py` writes (`task plots`).

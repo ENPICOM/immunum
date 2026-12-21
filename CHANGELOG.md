@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   numbering tools. Each domain is scored alone and inside its full chain; the benchmarks page shows
   the results.
 
+### Changed
+- Documentation: the benchmarks page compares immunum's accuracy with AntPack, ANARCI and GRACER on
+  the IMGT/3Dstructure-DB set, instead of on references made by AntPack and ANARCI themselves.
+  ANARCII is no longer compared.
+
 ### Removed
 - **Breaking:** the Rust `immunum::validation` module and its re-exports (`load_validation_csv`,
   `validate_entry`, `ValidationEntry`, `ValidationResult`). It was test tooling for the old fixture

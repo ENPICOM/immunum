@@ -34,79 +34,62 @@ with those tools rather than correctness. Only IMGT numbers TCR chains (A, B, G,
 
 ## Comparison with other tools
 
+immunum is compared with [AntPack](https://github.com/jlparkI/AntPack) 0.3.8.6.2 (the last
+release under the GPL), [ANARCI](https://github.com/oxpig/ANARCI) 2026.2.13.2 and
+[GRACER](https://github.com/alchemab/gracer) 1.4.0. Every tool runs through its Python API with
+its default settings (`benches/bench_comparison.py`); GRACER's germline database is built with
+`gracer db build --preset vertebrate --preset tcr` first.
+
+### Accuracy
+
+Every tool numbers each domain of the [IMGT/3Dstructure-DB set](#ground-truth) on one core, alone
+and inside its full chain, restricted to the domain's chain type (`task benchmark-accuracy`). In a
+full chain, the domain a tool finds that overlaps the reference domain most is scored. The tools
+keep their default cut-offs, immunum's `min_confidence` of 0.5 included, so a domain a tool rejects
+counts as wrong. That's why immunum's TCR scores here are lower than in its own validation above,
+which numbers every sequence however low its confidence.
+
+<!-- comparison-accuracy -->
+
+Residues numbered as IMGT, by IMGT region, for each domain numbered alone:
+
+<iframe src="../assets/benchmark_plot2_correctness.html" width="100%" height="900px" frameborder="0" scrolling="yes"></iframe>
+
+### Ground truth
+
+The reference is [IMGT/3Dstructure-DB](https://www.imgt.org/3Dstructure-DB/), IMGT's own IMGT
+numbering of the IG and TR structures in the PDB, so no compared tool is the source of the truth.
+It isn't free of errors: where IMGT's labels break IMGT's own numbering rules, the set corrects
+them if there's only one possible fix and drops the domain otherwise. Every correction and exclusion
+is listed with its reason in the set's
+[README](https://github.com/ENPICOM/immunum/tree/main/fixtures/validation/imgt3d). Where every
+tool disagrees with IMGT but IMGT follows its own germline gapping, as in rabbit heavy chains with a
+short framework 3, the reference keeps IMGT's numbering and every tool loses those domains.
+
+TRD domains follow IMGT's gapping of TRDV1, with the CDR2 at 56, 57 and 65; AntPack and ANARCI put
+it at 56–59 and 63–65.
+
+### Speed
+
 !!! note "These results predate immunum 2.0"
-    The speed and scaling plots were produced with immunum 0.9.2 (March 2026) and the
-    correctness plot with immunum 1.0.0 (April 2026). They haven't been re-run for 2.0, except the
-    TRD row of the correctness plot, which was re-run with the IMGT-derived consensus. The
-    machine they ran on wasn't recorded.
+    The speed and scaling plots were produced with immunum 0.9.2 (March 2026), before GRACER was
+    added, on a machine that wasn't recorded. They'll be re-run with the current tools.
 
-immunum is compared against three established antibody numbering tools:
-[antpack](https://github.com/jlparkI/AntPack) 0.2.7,
-[ANARCI](https://github.com/oxpig/ANARCI) (installed from a source checkout; its version wasn't
-recorded) and [ANARCII](https://github.com/oxpig/ANARCII) 2.0.5.
+Batch sizes from 100 to 1,000,000 heavy chains are timed 3 rounds each (`task benchmark-speed`),
+on one core and on every core. Only the numbering is timed: building annotators and starting
+immunum's and AntPack's thread or process pools happen before the clock starts. ANARCI's and
+GRACER's parallel modes are the exception, because they start their own process pools on every
+call. Plots are made from the saved CSV files with `task plots`.
 
-### How benchmarks are run
+#### Throughput at fixed batch size
 
-Two separate benchmark runs are combined to produce the plots on this page:
-
-- **Accuracy** (`task benchmark-accuracy`): each table from `fixtures/validation/*_imgt.csv` is
-sampled to 1,000 sequences and annotated 7 rounds with every tool. Accuracy is measured
-as residue-level correctness per IMGT region (FR1–FR4, CDR1–CDR3). antpack 0.2.7 and ANARCII
-are run on antibody chains only, so the TCR chains compare immunum with ANARCI.
-
-- **Speed** (`task benchmark-speed`): batch sizes from 100 to 1,000,000 sequences (100, 500,
-1,000, 5,000 and so on) are timed 3 rounds each using IGH/IMGT. For most tools only the
-annotation step is timed; annotator construction and result extraction are excluded. The
-multi-threaded and parallel variants are the exception: multi-threaded immunum builds its
-annotator with the Polars expression, ANARCII's parallel variant builds its model, and
-antpack's starts a process pool with an annotator per worker, all inside the timed call.
-
-Plots are generated from the saved CSV files with `task plots`.
-
-#### Ground-truth labelling
-
-The antibody validation fixtures are derived from unique PDB structures where the
-IMGT numbering assigned by antpack and ANARCI agrees between the two tools. As a
-consequence, **antpack and ANARCI will by definition always achieve 100% correctness
-on the antibody fixtures** — they are the source of the ground truth. This is a known
-limitation, tracked in [#33](https://github.com/ENPICOM/immunum/issues/33).
-
-#### Known issues
-
-The runs for ANARCI, ANARCII, and Antpack may not reflect best-case performance due
-to how they are invoked in the benchmark harness (for instance, `antpack_parallel` scaling is very weird). Fixes are tracked in:
-
-- ANARCI: [#30](https://github.com/ENPICOM/immunum/issues/30)
-- ANARCII: [#31](https://github.com/ENPICOM/immunum/issues/31)
-- Antpack: [#32](https://github.com/ENPICOM/immunum/issues/32)
-
-If you want to add another tool to the comparison, please open an issue on our
-[issue tracker](https://github.com/ENPICOM/immunum/issues).
-
-### Correctness by segment
-
-Per-region residue accuracy (%) for each tool, one row per chain: the antibody chains IGH, IGK
-and IGL, and the TCR chains TRA, TRB, TRG and TRD. Only single-threaded variants are shown. FR
-and CDR columns correspond to the seven IMGT regions (FR1–FR4 and CDR1–CDR3). Because the
-antibody ground truth is derived from antpack/ANARCI agreement, those two tools score 100% on
-IGH, IGK and IGL by construction — see the note above. On the TCR chains ANARCI isn't the ground
-truth: it scores 96.9% on TRA, 99.1% on TRB, 99.9% on TRG and 93.0% on TRD. The TRD fixture
-(all TRDV1) follows IMGT's gapping of TRDV1, with the CDR2 at 56, 57 and 65 and residues at 69–72;
-ANARCI puts the CDR2 at 56–59 and 63–65 and leaves 69–73 empty. immunum's TRD consensus is built
-from the same IMGT gapping of TRDV1, so its 100% on TRD FR1–FR3, CDR1 and CDR2 is by construction too.
-Bars are the mean over the 7 rounds; error bars span one standard deviation above and below it.
-
-<iframe src="../assets/benchmark_plot2_correctness.html" width="100%" height="700px" frameborder="0" scrolling="yes"></iframe>
-
-### Throughput at fixed batch size
-
-Sequences annotated per second at a fixed batch size of 10,000 IGH sequences, shown
+Sequences numbered per second at a fixed batch size of 10,000 IGH sequences, shown
 separately for single-threaded and multi-threaded execution. Error bars span half a standard
 deviation above and below the mean across rounds. Higher is better.
 
 <iframe src="../assets/benchmark_plot1_performance.html" width="100%" height="440px" frameborder="0" scrolling="no"></iframe>
 
-### Scaling with batch size
+#### Scaling with batch size
 
 Mean wall-clock time (log scale) as a function of batch size, from 100 to 1,000,000
 sequences. Separate panels for single-threaded and multi-threaded execution.
@@ -115,3 +98,6 @@ Error bars span half a standard deviation above and below the mean across rounds
 costs.
 
 <iframe src="../assets/benchmark_plot3_scaling.html" width="100%" height="1000px" frameborder="0" scrolling="no"></iframe>
+
+If you want to add another tool to the comparison, please open an issue on our
+[issue tracker](https://github.com/ENPICOM/immunum/issues).
