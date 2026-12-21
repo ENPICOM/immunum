@@ -224,17 +224,13 @@ fn unique_residue(mut residues: impl Iterator<Item = u8>) -> u8 {
 
 /// The codon left from `bases` after removing the bases at the  indices in `removed`
 fn codon_without_nts(bases: &[u8], removed_idx: &[usize]) -> [u8; 3] {
-    let mut codon = [0u8; 3];
-    let kept = bases
+    let mut kept = bases
         .iter()
         .enumerate()
         .filter(|(i, _)| !removed_idx.contains(i))
         .map(|(_, &base)| base);
-    // We cannot collect into an array therefore this code
-    for (slot, base) in codon.iter_mut().zip(kept) {
-        *slot = base;
-    }
-    codon
+    // An iterator can't be collected into an array on stable Rust, so fill the array from it instead
+    std::array::from_fn(|_| kept.next().expect("removing the nts leaves 3 bases"))
 }
 
 /// Tries to infer codon by deleting a nt in homopoly run.
@@ -387,7 +383,6 @@ fn align_internal<const CODONS: usize>(
 
     // Fill DP matrix
     for row in 3..=query_len {
-
         let aa_3nt = translate_codon(&query_bytes[row - 3..row]);
         if CODONS == 5 {
             let homopoly_run_mask = homopoly_run_mask_opt.as_ref().unwrap();
