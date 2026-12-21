@@ -1,0 +1,46 @@
+CHANGELOG.md
+  h_acea35c6bbea0b 16-20
+CONTRIBUTING.md
+  h_acea35c6bbea0b 92-99,102-106
+Taskfile.yml
+  h_acea35c6bbea0b 219-221,223-242,246,248-249,251,254,257
+benches/bench_comparison.py
+  h_acea35c6bbea0b 2-24,27-30,35-37,40,42-43,45,47-51,53,56,62-68,71-72,74-79,81-124,127-131,135-137,140-183,185-204,207,210-211,213-214,217-218,221-264,266-276,278-281,284-285,287-291,293-298,300-304,306-309,312-313,315-326,328,330-338,341-344,348-349,351-378,381-388,391-397,400,404,408-410,413-414,416-417,419-421,424-443,445-515,518-594,598,601,604-605,611-613,617,625,633-659,663-675,684-687,694-695,700-717,719-725,727,729,731-732,735-738,740-741,743-753,755-757,760-761,765,768-771
+docs/assets/benchmark_plot1_performance.html
+  h_acea35c6bbea0b 17,24
+docs/assets/benchmark_plot1_performance.svg
+  h_acea35c6bbea0b 1
+docs/assets/benchmark_plot2_correctness.html
+  h_acea35c6bbea0b 24
+docs/assets/benchmark_plot2_correctness.svg
+  h_acea35c6bbea0b 1
+docs/assets/benchmark_plot3_scaling.html
+  h_acea35c6bbea0b 17,24
+docs/assets/benchmark_plot3_scaling.svg
+  h_acea35c6bbea0b 1
+docs/benchmarks/index.md
+  h_acea35c6bbea0b 37-41,43,45-50,52,54,56,58,60-67,69-70,72,74-76,78-82,84,86,92,101-103
+pyproject.toml
+  h_acea35c6bbea0b 71-72,75-76,78-79
+resources/benchmark_results/results_accuracy.csv
+  h_acea35c6bbea0b 1-57
+scripts/README.md
+  h_acea35c6bbea0b 19,24,30,32-33
+scripts/mkdocs_pages.py
+  h_acea35c6bbea0b 8-9,16,33-39,97-132,164
+scripts/plots.py
+  h_acea35c6bbea0b 17-18,30-31,33,38-39,41,179-180,182,190,202,218,222,243-245
+uv.lock
+  h_acea35c6bbea0b 18-19,22,24,26,40,46-70,462,517-538,647,650,652,702-703,705,707,766-808,1046,1071-1113,1390-1443,1455-1484,1733-1737,1747-1767,2038-2039
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "99f0fbd59f31aec8eeefe81c662ba11e3b028b43",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
