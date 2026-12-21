@@ -10,13 +10,14 @@ use crate::types::Chain;
 
 // A 1-nt indel costs a third of the amino acid gap/insertion penalty, plus a tiny amount so the
 // backtrace gaps a full codon rather than 3 nts. With the cap below, this only matters where the
-// amino acid penalty is below about -35.
+// amino acid penalty is below about -41 (-14 / (1/3 + 0.01)).
 const NT_BASE_GAP_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
 const NT_BASE_INSERTION_PENALTY_MULTIPLIER: f32 = 1. / 3. + 0.01;
 
-// A 1-nt indel outside a hotspot costs at least this (a full FR gap). A cheaper cap lets CDR centres,
-// whose gaps are nearly free, pull frameshift repairs away from the homopolymer run.
+// A 1-nt indel outside a hotspot costs at least this: slightly more than the cheapest FR gap
+// (FR_BASE_GAP_PENALTY in build.rs, -12, a variable and fully occupied position). A cheaper cap lets
+// CDR centres, whose gaps are nearly free, pull frameshift repairs away from the homopolymer run.
 const NT_INDEL_PENALTY_CAP: f32 = -14.;
 
 // Prevents the homopoly discount making penalty positive
