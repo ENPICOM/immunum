@@ -1,7 +1,7 @@
 """Build an IMGT-numbering reference set from IMGT/3Dstructure-DB.
 
 Usage:
-    uv run python -m scripts.generate_imgt3d_fixtures [--cache-dir .cache/imgt3d] [--output-dir fixtures/imgt3d]
+    uv run python -m scripts.generate_imgt3d_fixtures [--cache-dir .cache/imgt3d] [--output-dir fixtures/validation/imgt3d]
 
 IMGT/3Dstructure-DB numbers the residues of every IG and TR structure in the PDB with the IMGT unique
 numbering, curated by IMGT rather than taken from a numbering tool. This script downloads its
@@ -351,6 +351,7 @@ def build(
                 "pdb": d.pdb,
                 "chain_id": d.chain_id,
                 "chain": chain,
+                "scheme": "imgt",
                 "species": species.get(d.pdb, {}).get(d.chain_id, ""),
                 "domain_start": start,
                 "domain_seq": d.residues,
@@ -377,6 +378,7 @@ COLUMNS = [
     "pdb",
     "chain_id",
     "chain",
+    "scheme",
     "species",
     "corrections",
     "domain_start",
@@ -391,7 +393,9 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--cache-dir", type=Path, default=Path(".cache/imgt3d"))
-    parser.add_argument("--output-dir", type=Path, default=Path("fixtures/imgt3d"))
+    parser.add_argument(
+        "--output-dir", type=Path, default=Path("fixtures/validation/imgt3d")
+    )
     args = parser.parse_args()
 
     archive, seqres_path = args.cache_dir / IMGT_ARCHIVE, args.cache_dir / SEQRES_FILE

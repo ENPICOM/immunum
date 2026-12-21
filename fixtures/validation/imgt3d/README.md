@@ -12,6 +12,7 @@ the reasons domains were dropped are in `manifest.json`.
 | `id` | `<pdb>_<chain>_<domain_start>` |
 | `pdb`, `chain_id` | PDB entry and author chain ID |
 | `chain` | Chain type the domain is numbered as: H, K, L, A, B, G or D |
+| `scheme` | Always `imgt` |
 | `species` | Source organism from the RCSB entry |
 | `corrections` | Corrections applied to IMGT's labels, comma-separated; empty for most domains |
 | `domain_start` | 0-based offset of the domain in `full_seq` |

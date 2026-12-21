@@ -5,7 +5,7 @@ Usage:
     python -m scripts.imgt3d_compare predict --tool anarci     # in an environment with the tool installed
     python -m scripts.imgt3d_compare report
 
-`predict` numbers every domain of fixtures/imgt3d/domains.tsv twice, alone and inside its full SEQRES
+`predict` numbers every domain of fixtures/validation/imgt3d/domains.tsv twice, alone and inside its full SEQRES
 chain, restricted to the domain's chain type, and writes one label per domain residue ("-" where the
 tool numbers nothing) to .cache/imgt3d/predictions/<tool>.tsv. Tools: immunum, anarci, antpack
 (0.3.8.6.2, the last GPL release) and gracer (database built with
@@ -23,7 +23,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-DOMAINS = Path("fixtures/imgt3d/domains.tsv")
+DOMAINS = Path("fixtures/validation/imgt3d/domains.tsv")
 PREDICTIONS = Path(".cache/imgt3d/predictions")
 TOOLS = ("immunum", "anarci", "antpack", "gracer")
 UNNUMBERED = "-"
