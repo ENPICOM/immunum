@@ -2,8 +2,9 @@ use js_sys::{Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 use crate::annotator::{per_domain, Annotator, NumberingResult, SegmentResult};
+use crate::nucleotide::{self, FrameshiftKind, Strand};
 use crate::numbering::{region_spans, SEGMENT_NAMES};
-use crate::types::scheme_supports_chain;
+use crate::types::{scheme_supports_chain, Chain, Scheme};
 use crate::SequenceError;
 
 // What every function throws: an `Error` with the message and the error's `kind`
@@ -165,7 +166,7 @@ export interface SegmentationResult {
     postfix: string | null;
     /** Error message if segmentation failed, null on success. */
     error: string | null;
-    /** What went wrong if segmentation failed: `"invalid_sequence"`, `"low_confidence"` or, from {@link Annotator.segmentDomains} only, `"domain_too_short"`. Null on success. */
+    /** What went wrong if segmentation failed: `"invalid_sequence"`, `"low_confidence"` or, from {@link Annotator.segmentDomains} only, `"domain_too_short"`; from {@link NucleotideAnnotator.segment} too, for a domain of fewer than 30 residues. Null on success. */
     errorKind: string | null;
 }
 
@@ -230,6 +231,12 @@ export class Annotator {
     free(): void;
     [Symbol.dispose](): void;
     constructor(chains: string[], scheme: string, minConfidence?: number | null);
+    /**
+     * Number the variable domain that aligns best in a sequence: each of the domain's residues
+     * under its position in `numbering`. A sequence that can't be numbered gives a result with
+     * `error` and `errorKind` set: `"low_confidence"` when no alignment reaches the minimum
+     * confidence, or `"invalid_sequence"`.
+     */
     number(sequence: string): NumberingResult;
     /**
      * Number every variable domain in a sequence, such as both domains of an scFv. One
@@ -245,6 +252,12 @@ export class Annotator {
      * tell a linker residue from the domain's own first residue.
      */
     numberDomains(sequence: string): NumberingResult[];
+    /**
+     * Split a sequence into FR/CDR regions: the residues before the domain as `prefix`, `fr1`–`fr4`
+     * and `cdr1`–`cdr3`, and the residues after it as `postfix`, so the regions in order rebuild
+     * the sequence. A sequence that can't be numbered gives a result with `error` and `errorKind`
+     * set, as for `number`.
+     */
     segment(sequence: string): SegmentationResult;
     /**
      * Split every variable domain in a sequence into FR/CDR regions. One
@@ -258,6 +271,130 @@ export class Annotator {
      */
     segmentDomains(sequence: string): SegmentationResult[];
 
+}
+
+/**
+ * The strand a domain was read on: `"forward"` for the read as given, `"reverse"` for its reverse
+ * complement.
+ */
+export type Strand = "forward" | "reverse";
+
+/**
+ * A frameshift {@link NucleotideAnnotator} found in a read and repaired: the codon at `position`
+ * has 1, 2, 4 or 5 bases instead of 3, and the reading frame continues after it.
+ */
+export interface Frameshift {
+    /** Position of the frameshift's codon, a key of `numbering` and `codonSpans`. */
+    position: string;
+    /** `"insertion"` when the read gained bases there, so the codon is longer than 3, or `"deletion"` when it lost them, so the codon is shorter. */
+    kind: "insertion" | "deletion";
+    /** How many bases the read gained or lost: 1 or 2. */
+    length: number;
+    /** True when the codon's amino acid is a best guess; false when it is unknown and reads `"X"`. */
+    imputed: boolean;
+}
+
+/**
+ * Result returned by {@link NucleotideAnnotator.number}: the numbering of a domain in a nucleotide
+ * read. On failure, every field but error and errorKind is null.
+ */
+export interface NucleotideNumberingResult {
+    /** Detected chain type: `"H"`, `"K"`, `"L"`, `"A"`, `"B"`, `"G"`, or `"D"`. Null on failure. */
+    chain: string | null;
+    /** Numbering scheme used: `"IMGT"`, `"Kabat"`, `"Chothia"`, `"Martin"` or `"Aho"`. Null on failure. */
+    scheme: string | null;
+    /** Alignment confidence score between 0 and 1. Null on failure. */
+    confidence: number | null;
+    /** Position to amino acid, in sequence order: each position's codon translated, frameshifts repaired. Null on failure. */
+    numbering: Numbering | null;
+    /** 0-indexed first base of the domain, on `strand` (inclusive). Null on failure. */
+    queryStart: number | null;
+    /** 0-indexed last base of the domain, on `strand` (inclusive). Null on failure. */
+    queryEnd: number | null;
+    /** The strand the domain was read on; `queryStart`, `queryEnd` and `codonSpans` index into it. Null on failure. */
+    strand: Strand | null;
+    /** Position to its codon's bases as `[start, end]`, end exclusive, on `strand`, so a forward read's codon is `read.slice(start, end)`. A codon has 3 bases, or 1, 2, 4 or 5 where a frameshift was repaired. Null on failure. */
+    codonSpans: Map<string, [number, number]> | null;
+    /** The repaired frameshifts, in read order; empty when there are none. Null on failure. */
+    frameshifts: Frameshift[] | null;
+    /** The domain's amino acids, one per position, in order, frameshifts repaired: `*` for a stop codon, `X` for a codon that can't be translated. Null on failure. */
+    translated: string | null;
+    /** False when the domain has a repaired frameshift or a stop codon. Without frameshift repair, frameshifts aren't detected, so only stop codons count. Null on failure. */
+    isProductive: boolean | null;
+    /** Error message if numbering failed, null on success. */
+    error: string | null;
+    /** What went wrong if numbering failed: `"invalid_sequence"` (shorter than 90 or longer than 30,000 bases, or holding a character other than A, C, G, T, U or N), `"low_confidence"` or `"domain_too_short"` (confident, but fewer than 30 residues). Null on success. */
+    errorKind: string | null;
+}
+
+/**
+ * What {@link NucleotideAnnotator.segment} returns: `[bases, aminoAcids, strand]`. Each region's
+ * bases, on `strand`, and its amino acids, frameshifts repaired. The bases before and after the
+ * domain aren't translated, so only `bases` has them, as `prefix` and `postfix`; the regions of
+ * `bases` in order rebuild the read on `strand`. On failure, both results have `error` and
+ * `errorKind` set and every region null, and `strand` is null.
+ */
+export type NucleotideSegments = [SegmentationResult, SegmentationResult, Strand | null];
+
+/**
+ * Annotates antibody and T-cell receptor nucleotide sequences (experimental). A read is aligned
+ * codon by codon, as given and as its reverse complement, and frameshifts are repaired as it
+ * aligns, so the positions are those its protein would get.
+ *
+ * A read is A, C, G, T, U and N, 90 to 30,000 bases. Lowercase works too, but a read holding any is
+ * copied to uppercase first, so uppercase is faster.
+ *
+ * @param chains - Chain types to consider during auto-detection, as for {@link Annotator}.
+ * @param scheme - Numbering scheme to use for output positions, as for {@link Annotator}.
+ * @param minConfidence - Optional minimum alignment confidence in `[0, 1]`, as for
+ *   {@link Annotator}. Defaults to `0.5` when `null` or omitted.
+ * @param repairFrameshifts - Whether a codon may have 1, 2, 4 or 5 bases, which repairs a
+ *   frameshift and reports it in `frameshifts`. Without it, every codon has 3 bases and frameshifts
+ *   aren't detected: a read with a lost or extra base is numbered in the frame that aligns best, and
+ *   `isProductive` comes only from stop codons. Defaults to `true` when `null` or omitted.
+ * @param reverseComplement - Whether a read is aligned on its reverse complement as well as on the
+ *   read as given, keeping the strand that aligns best. Without it, only the read as given is
+ *   aligned. Defaults to `true` when `null` or omitted.
+ *
+ * @throws {ImmunumError} As for {@link Annotator}.
+ */
+export class NucleotideAnnotator {
+    free(): void;
+    [Symbol.dispose](): void;
+    constructor(
+        chains: string[],
+        scheme: string,
+        minConfidence?: number | null,
+        repairFrameshifts?: boolean | null,
+        reverseComplement?: boolean | null,
+    );
+    /**
+     * Number the variable domain that aligns best in a nucleotide read: each position's amino acid
+     * in `numbering` and its codon's span in `codonSpans`, on `strand`. A read that can't be
+     * numbered gives a result with `error` and `errorKind` set.
+     */
+    number(sequence: string): NucleotideNumberingResult;
+    /**
+     * Number every variable domain in a nucleotide read, such as both domains of an scFv. One
+     * {@link NucleotideNumberingResult} per domain, ordered by position on their strand, each what
+     * `number` returns for that domain; never empty. The domains after the first are searched for
+     * on the first domain's strand. A read without a domain, or an invalid one, gives a single
+     * result with `error` and `errorKind` set, as for {@link Annotator.numberDomains}.
+     */
+    numberDomains(sequence: string): NucleotideNumberingResult[];
+    /** Split a nucleotide read into FR/CDR regions, twice: the regions' bases and their amino acids, with the strand; see {@link NucleotideSegments}. On `"reverse"` the bases come from the reverse complement, which is written with T: an RNA read gets T there, not U. */
+    segment(sequence: string): NucleotideSegments;
+    /**
+     * Split every variable domain in a nucleotide read into FR/CDR regions. One
+     * {@link NucleotideSegments} per domain, ordered by position; never empty. A read without a
+     * domain, or an invalid one, gives a single result with the error set, as for `segment`.
+     *
+     * Every base lands in exactly one domain's regions: a domain's `prefix` holds the bases since
+     * the previous domain (or the start of the read), and only the last domain has the bases after
+     * it as its `postfix`. Every domain is read on the same strand, the best domain's, and all
+     * domains' bases in order rebuild the read on it.
+     */
+    segmentDomains(sequence: string): NucleotideSegments[];
 }
 "#;
 
@@ -293,6 +430,161 @@ impl Annotator {
     #[wasm_bindgen(js_name = "segmentDomains", skip_typescript)]
     pub fn wasm_segment_domains(&self, sequence: &str) -> JsValue {
         domain_objects(self.segment_domains(sequence), segment_object)
+    }
+}
+
+fn strand_name(strand: Strand) -> &'static str {
+    match strand {
+        Strand::Forward => "forward",
+        Strand::Reverse => "reverse",
+    }
+}
+
+// What `NucleotideAnnotator.number` returns: the numbering, or the error with every other field
+// null. camelCase as in `numbering_object`: `codonSpans` and `isProductive` are `codon_spans` and
+// `is_productive` in Python.
+fn nucleotide_numbering_object(
+    result: Result<nucleotide::NumberingResult, SequenceError>,
+) -> JsValue {
+    let dict = Object::new();
+    match result {
+        Ok(result) => {
+            let numbering = js_sys::Map::new();
+            let codon_spans = js_sys::Map::new();
+            for ((pos, aa), span) in result.residues().zip(&result.codon_spans) {
+                let pos = JsValue::from_str(&pos.to_string());
+                numbering.set(&pos, &JsValue::from_str(&aa.to_string()));
+                let span =
+                    js_sys::Array::of2(&(span.start as u32).into(), &(span.end as u32).into());
+                codon_spans.set(&pos, &span);
+            }
+            let frameshifts = js_sys::Array::new();
+            for frameshift in &result.frameshifts {
+                let (kind, length) = match frameshift.kind {
+                    FrameshiftKind::Insertion(length) => ("insertion", length),
+                    FrameshiftKind::Deletion(length) => ("deletion", length),
+                };
+                let item = Object::new();
+                let position = result.positions[frameshift.idx].to_string();
+                Reflect::set(&item, &"position".into(), &position.into()).unwrap();
+                Reflect::set(&item, &"kind".into(), &kind.into()).unwrap();
+                Reflect::set(&item, &"length".into(), &length.into()).unwrap();
+                Reflect::set(&item, &"imputed".into(), &frameshift.imputed.into()).unwrap();
+                frameshifts.push(&item);
+            }
+            let fields: [(&str, JsValue); 11] = [
+                ("chain", result.chain.to_string().into()),
+                ("scheme", result.scheme.to_string().into()),
+                ("confidence", result.confidence.into()),
+                ("numbering", numbering.into()),
+                ("queryStart", (result.query_start as u32).into()),
+                ("queryEnd", (result.query_end as u32).into()),
+                ("strand", strand_name(result.strand).into()),
+                ("codonSpans", codon_spans.into()),
+                ("frameshifts", frameshifts.into()),
+                ("translated", result.translated.as_str().into()),
+                ("isProductive", result.is_productive.into()),
+            ];
+            for (name, value) in fields {
+                Reflect::set(&dict, &name.into(), &value).unwrap();
+            }
+            set_error(&dict, None);
+        }
+        Err(e) => {
+            for name in [
+                "chain",
+                "scheme",
+                "confidence",
+                "numbering",
+                "queryStart",
+                "queryEnd",
+                "strand",
+                "codonSpans",
+                "frameshifts",
+                "translated",
+                "isProductive",
+            ] {
+                Reflect::set(&dict, &name.into(), &JsValue::NULL).unwrap();
+            }
+            set_error(&dict, Some(&e));
+        }
+    }
+    dict.into()
+}
+
+// What `NucleotideAnnotator.segment` returns: `[bases, aminoAcids, strand]`, both `segment`
+// objects, or the error in both and strand null
+fn nucleotide_segments(
+    result: Result<(SegmentResult, SegmentResult, Strand), SequenceError>,
+) -> JsValue {
+    let (bases, amino_acids, strand) = match result {
+        Ok((bases, amino_acids, strand)) => (
+            segment_object(Ok(bases)),
+            segment_object(Ok(amino_acids)),
+            JsValue::from_str(strand_name(strand)),
+        ),
+        Err(e) => {
+            let failed = segment_object(Err(e));
+            let copy = Object::assign(&Object::new(), failed.unchecked_ref());
+            (copy.into(), failed, JsValue::NULL)
+        }
+    };
+    js_sys::Array::of3(&bases, &amino_acids, &strand).into()
+}
+
+/// [`nucleotide::Annotator`] as JavaScript's `NucleotideAnnotator`
+#[wasm_bindgen(js_name = "NucleotideAnnotator", skip_typescript)]
+pub struct NucleotideAnnotator {
+    annotator: nucleotide::Annotator,
+}
+
+#[wasm_bindgen(js_class = "NucleotideAnnotator")]
+impl NucleotideAnnotator {
+    #[wasm_bindgen(constructor, skip_typescript)]
+    pub fn new(
+        chains: Vec<String>,
+        scheme: String,
+        min_confidence: Option<f32>,
+        repair_frameshifts: Option<bool>,
+        reverse_complement: Option<bool>,
+    ) -> Result<NucleotideAnnotator, JsValue> {
+        let chains = Chain::parse_names(chains.iter().map(String::as_str)).map_err(to_js)?;
+        let scheme: Scheme = scheme.parse().map_err(to_js)?;
+        let annotator = nucleotide::Annotator::new(
+            &chains,
+            scheme,
+            repair_frameshifts.unwrap_or(true),
+            reverse_complement.unwrap_or(true),
+            min_confidence,
+        )
+        .map_err(to_js)?;
+        Ok(NucleotideAnnotator { annotator })
+    }
+
+    #[wasm_bindgen(skip_typescript)]
+    pub fn number(&self, sequence: &str) -> JsValue {
+        nucleotide_numbering_object(self.annotator.number(sequence))
+    }
+
+    #[wasm_bindgen(js_name = "numberDomains", skip_typescript)]
+    pub fn number_domains(&self, sequence: &str) -> JsValue {
+        domain_objects(
+            self.annotator.number_domains(sequence),
+            nucleotide_numbering_object,
+        )
+    }
+
+    #[wasm_bindgen(skip_typescript)]
+    pub fn segment(&self, sequence: &str) -> JsValue {
+        nucleotide_segments(self.annotator.segment(sequence))
+    }
+
+    #[wasm_bindgen(js_name = "segmentDomains", skip_typescript)]
+    pub fn segment_domains(&self, sequence: &str) -> JsValue {
+        domain_objects(
+            self.annotator.segment_domains(sequence),
+            nucleotide_segments,
+        )
     }
 }
 

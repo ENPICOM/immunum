@@ -39,6 +39,11 @@ Positions follow one of five schemes, all derived from the internal IMGT numberi
 
 How the schemes and their CDR definitions differ is explained in
 [Concepts](https://immunum.enpicom.com/concepts/).
+
+Sequences can be amino acids or, experimentally, DNA or RNA reads. A read is translated as it is
+aligned, on either strand, and frameshifts from a lost or extra base are repaired, so it gets the
+positions its protein would get. See
+[How do I number nucleotide sequences?](https://immunum.enpicom.com/concepts/#how-do-i-number-nucleotide-sequences)
 <!-- --8<-- [end:overview] -->
 
 <!-- --8<-- [start:install] -->
@@ -167,6 +172,7 @@ sequence_id	chain	scheme	confidence	position	residue	error	error_kind
 seq_1	H	IMGT	0.7727	1	Q
 seq_1	H	IMGT	0.7727	2	V
 $ immunum segment -s kabat -f jsonl sequences.fasta
+$ immunum number --nucleotide reads.fasta   # DNA or RNA reads (experimental)
 ```
 
 More in the [command-line guide](https://immunum.enpicom.com/usage/cli/).

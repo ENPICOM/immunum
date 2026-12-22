@@ -8,9 +8,10 @@ use std::str::FromStr;
 
 use clap::{Args, Parser, Subcommand};
 
+use crate::io::{NucleotideNumberedRecord, NucleotideSegmentedRecord};
 use crate::{
-    per_domain, read_input, Annotator, NumberedRecord, OutputFormat, Record, SegmentedRecord,
-    DEFAULT_MIN_CONFIDENCE,
+    nucleotide, per_domain, read_input, Annotator, Chain, NumberedRecord, OutputFormat, Record,
+    SegmentedRecord, DEFAULT_MIN_CONFIDENCE,
 };
 
 #[derive(Parser)]
@@ -51,6 +52,16 @@ struct AnnotateArgs {
     /// per domain with its 0-based `domain` index. A sequence without a domain gets one error record.
     #[arg(long)]
     all_domains: bool,
+    /// Read the sequences as nucleotides (DNA or RNA) and number them codon by codon, on both
+    /// strands, repairing frameshifts
+    #[arg(short, long)]
+    nucleotide: bool,
+    /// With --nucleotide: read every codon as three bases, without repairing or detecting frameshifts
+    #[arg(long, requires = "nucleotide")]
+    no_repair: bool,
+    /// With --nucleotide: align only the sequence as given, not its reverse complement
+    #[arg(long, requires = "nucleotide")]
+    forward_only: bool,
 }
 
 /// Runs the command line `args`, whose first item is the program name, and returns the exit
@@ -102,31 +113,57 @@ fn write_error(e: io::Error) -> Failure {
     }
 }
 
-// What every command needs: the annotator, the output format, the input records and the output
+// The annotator a command numbers with: protein mode's, or with --nucleotide the nucleotide one
+enum AnyAnnotator {
+    Protein(Annotator),
+    Nucleotide(nucleotide::Annotator),
+}
+
+type Output = BufWriter<Box<dyn Write>>;
+
+// What every command needs besides its annotator: the output format, the input records and the
+// output
 struct Run {
-    annotator: Annotator,
     format: OutputFormat,
     records: Vec<Record>,
-    writer: BufWriter<Box<dyn Write>>,
+    writer: Output,
 }
 
 impl Run {
-    fn new(args: &AnnotateArgs, command: &str) -> Result<Self, String> {
+    fn new(args: &AnnotateArgs, command: &str) -> Result<(AnyAnnotator, Self), String> {
         if args.input.is_none() && io::stdin().is_terminal() {
             return Err(format!(
                 "no input provided. Usage: immunum {command} <sequence|file.fasta> or pipe via stdin"
             ));
         }
 
-        let annotator = Annotator::from_names(
-            args.chain.split(','),
-            &args.scheme,
-            Some(args.min_confidence),
-        )
-        .map_err(|e| e.to_string())?;
+        let chains = args.chain.split(',');
+        let min_confidence = Some(args.min_confidence);
+        let annotator = if args.nucleotide {
+            let chains = Chain::parse_names(chains).map_err(|e| e.to_string())?;
+            let scheme = args
+                .scheme
+                .parse()
+                .map_err(|e: crate::Error| e.to_string())?;
+            AnyAnnotator::Nucleotide(
+                nucleotide::Annotator::new(
+                    &chains,
+                    scheme,
+                    !args.no_repair,
+                    !args.forward_only,
+                    min_confidence,
+                )
+                .map_err(|e| e.to_string())?,
+            )
+        } else {
+            AnyAnnotator::Protein(
+                Annotator::from_names(chains, &args.scheme, min_confidence)
+                    .map_err(|e| e.to_string())?,
+            )
+        };
         let format = OutputFormat::from_str(&args.format)?;
         let records = read_input(args.input.as_deref())?;
-        let writer: BufWriter<Box<dyn Write>> = match &args.output {
+        let writer: Output = match &args.output {
             Some(path) => {
                 let file =
                     File::create(path).map_err(|e| format!("cannot create '{}': {}", path, e))?;
@@ -134,112 +171,169 @@ impl Run {
             }
             None => BufWriter::new(Box::new(io::stdout().lock())),
         };
-        Ok(Self {
+        Ok((
             annotator,
+            Self {
+                format,
+                records,
+                writer,
+            },
+        ))
+    }
+
+    // Writes the records `annotate` makes of each input record with `write`, then the format's
+    // footer, and warns about the input records that got an error record
+    fn write_all<T>(
+        self,
+        mut annotate: impl FnMut(Record) -> Vec<T>,
+        failed: impl Fn(&T) -> bool,
+        mut write: impl FnMut(&mut Output, &T, usize) -> io::Result<()>,
+    ) -> Result<(), Failure> {
+        let Run {
             format,
             records,
-            writer,
-        })
+            mut writer,
+        } = self;
+        let total = records.len();
+        let mut written = 0;
+        let mut failures = 0;
+        for rec in records {
+            let annotated = annotate(rec);
+            if annotated.iter().any(&failed) {
+                failures += 1;
+            }
+            for record in &annotated {
+                write(&mut writer, record, written).map_err(write_error)?;
+                written += 1;
+            }
+        }
+        format.write_footer(&mut writer).map_err(write_error)?;
+        writer.flush().map_err(write_error)?;
+        report_failures(failures, total);
+        Ok(())
     }
+}
+
+// One record per domain of a sequence that has domains, or the one error record of one that hasn't
+fn per_domain_records<T, R>(
+    results: Result<Vec<T>, crate::SequenceError>,
+    record: impl Fn(Result<T, crate::SequenceError>) -> R,
+    in_domain: impl Fn(R, usize) -> R,
+) -> Vec<R> {
+    per_domain(results)
+        .into_iter()
+        .enumerate()
+        .map(|(domain, result)| match result {
+            Ok(_) => in_domain(record(result), domain),
+            Err(_) => record(result),
+        })
+        .collect()
 }
 
 fn run_number(args: &AnnotateArgs) -> Result<(), Failure> {
-    let Run {
-        annotator,
-        format,
-        records,
-        mut writer,
-    } = Run::new(args, "number")?;
-    format
-        .write_header(&mut writer, args.all_domains)
-        .map_err(write_error)?;
-
-    let total = records.len();
-    let mut written = 0;
-    let mut failed = 0;
-    for rec in records {
-        let numbered: Vec<_> = if args.all_domains {
-            per_domain(annotator.number_domains(&rec.sequence))
-                .into_iter()
-                .enumerate()
-                .map(|(domain, result)| {
-                    let numbered =
-                        NumberedRecord::new(rec.id.clone(), rec.sequence.clone(), result);
-                    match numbered.result {
-                        Ok(_) => numbered.in_domain(domain),
-                        Err(_) => numbered,
-                    }
-                })
-                .collect()
-        } else {
-            let result = annotator.number(&rec.sequence);
-            vec![NumberedRecord::new(rec.id, rec.sequence, result)]
-        };
-        if numbered.iter().any(|r| r.result.is_err()) {
-            failed += 1;
-        }
-        for numbered in &numbered {
+    let (annotator, mut run) = Run::new(args, "number")?;
+    let (format, all_domains) = (run.format, args.all_domains);
+    match annotator {
+        AnyAnnotator::Protein(annotator) => {
             format
-                .write_record(&mut writer, numbered, written, args.all_domains)
+                .write_header(&mut run.writer, all_domains)
                 .map_err(write_error)?;
-            written += 1;
+            run.write_all(
+                |rec| {
+                    if all_domains {
+                        per_domain_records(
+                            annotator.number_domains(&rec.sequence),
+                            |result| {
+                                NumberedRecord::new(rec.id.clone(), rec.sequence.clone(), result)
+                            },
+                            NumberedRecord::in_domain,
+                        )
+                    } else {
+                        let result = annotator.number(&rec.sequence);
+                        vec![NumberedRecord::new(rec.id, rec.sequence, result)]
+                    }
+                },
+                |numbered| numbered.result.is_err(),
+                |writer, numbered, index| format.write_record(writer, numbered, index, all_domains),
+            )
+        }
+        AnyAnnotator::Nucleotide(annotator) => {
+            format
+                .write_nucleotide_header(&mut run.writer, all_domains)
+                .map_err(write_error)?;
+            run.write_all(
+                |rec| {
+                    if all_domains {
+                        per_domain_records(
+                            annotator.number_domains(&rec.sequence),
+                            |result| NucleotideNumberedRecord::new(rec.id.clone(), result),
+                            NucleotideNumberedRecord::in_domain,
+                        )
+                    } else {
+                        let result = annotator.number(&rec.sequence);
+                        vec![NucleotideNumberedRecord::new(rec.id, result)]
+                    }
+                },
+                |numbered| numbered.result.is_err(),
+                |writer, numbered, index| {
+                    format.write_nucleotide_record(writer, numbered, index, all_domains)
+                },
+            )
         }
     }
-
-    format.write_footer(&mut writer).map_err(write_error)?;
-    writer.flush().map_err(write_error)?;
-    report_failures(failed, total);
-    Ok(())
 }
 
 fn run_segment(args: &AnnotateArgs) -> Result<(), Failure> {
-    let Run {
-        annotator,
-        format,
-        records,
-        mut writer,
-    } = Run::new(args, "segment")?;
-    format
-        .write_segment_header(&mut writer, args.all_domains)
-        .map_err(write_error)?;
-
-    let total = records.len();
-    let mut written = 0;
-    let mut failed = 0;
-    for rec in records {
-        let segmented: Vec<_> = if args.all_domains {
-            per_domain(annotator.segment_domains(&rec.sequence))
-                .into_iter()
-                .enumerate()
-                .map(|(domain, result)| {
-                    let segmented = SegmentedRecord::new(rec.id.clone(), result);
-                    match segmented.result {
-                        Ok(_) => segmented.in_domain(domain),
-                        Err(_) => segmented,
-                    }
-                })
-                .collect()
-        } else {
-            vec![SegmentedRecord::new(
-                rec.id,
-                annotator.segment(&rec.sequence),
-            )]
-        };
-        if segmented.iter().any(|r| r.result.is_err()) {
-            failed += 1;
-        }
-        for segmented in &segmented {
+    let (annotator, mut run) = Run::new(args, "segment")?;
+    let (format, all_domains) = (run.format, args.all_domains);
+    match annotator {
+        AnyAnnotator::Protein(annotator) => {
             format
-                .write_segment_record(&mut writer, segmented, written, args.all_domains)
+                .write_segment_header(&mut run.writer, all_domains)
                 .map_err(write_error)?;
-            written += 1;
+            run.write_all(
+                |rec| {
+                    if all_domains {
+                        per_domain_records(
+                            annotator.segment_domains(&rec.sequence),
+                            |result| SegmentedRecord::new(rec.id.clone(), result),
+                            SegmentedRecord::in_domain,
+                        )
+                    } else {
+                        let result = annotator.segment(&rec.sequence);
+                        vec![SegmentedRecord::new(rec.id, result)]
+                    }
+                },
+                |segmented| segmented.result.is_err(),
+                |writer, segmented, index| {
+                    format.write_segment_record(writer, segmented, index, all_domains)
+                },
+            )
+        }
+        AnyAnnotator::Nucleotide(annotator) => {
+            format
+                .write_nucleotide_segment_header(&mut run.writer, all_domains)
+                .map_err(write_error)?;
+            run.write_all(
+                |rec| {
+                    if all_domains {
+                        per_domain_records(
+                            annotator.segment_domains(&rec.sequence),
+                            |result| NucleotideSegmentedRecord::new(rec.id.clone(), result),
+                            NucleotideSegmentedRecord::in_domain,
+                        )
+                    } else {
+                        let result = annotator.segment(&rec.sequence);
+                        vec![NucleotideSegmentedRecord::new(rec.id, result)]
+                    }
+                },
+                |segmented| segmented.result.is_err(),
+                |writer, segmented, index| {
+                    format.write_nucleotide_segment_record(writer, segmented, index, all_domains)
+                },
+            )
         }
     }
-
-    format.write_footer(&mut writer).map_err(write_error)?;
-    writer.flush().map_err(write_error)?;
-    report_failures(failed, total);
-    Ok(())
 }
 
 // Per-sequence errors don't stop the batch or change the exit code, but shouldn't go unnoticed

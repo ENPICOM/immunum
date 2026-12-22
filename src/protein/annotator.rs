@@ -34,37 +34,7 @@ pub struct NumberingResult {
     pub query_end: usize,
 }
 
-/// Result of segmenting a sequence into FR/CDR regions
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SegmentResult {
-    pub prefix: String,
-    pub fr1: String,
-    pub cdr1: String,
-    pub fr2: String,
-    pub cdr2: String,
-    pub fr3: String,
-    pub cdr3: String,
-    pub fr4: String,
-    pub postfix: String,
-}
-
-impl SegmentResult {
-    /// Each segment's residues with its name from [`SEGMENT_NAMES`], in sequence order
-    pub fn regions(&self) -> [(&'static str, &str); 9] {
-        let segments = [
-            &self.prefix,
-            &self.fr1,
-            &self.cdr1,
-            &self.fr2,
-            &self.cdr2,
-            &self.fr3,
-            &self.cdr3,
-            &self.fr4,
-            &self.postfix,
-        ];
-        std::array::from_fn(|i| (SEGMENT_NAMES[i], segments[i].as_str()))
-    }
-}
+pub use crate::types::SegmentResult;
 
 /// Default minimum confidence threshold for accepting a numbering result.
 ///

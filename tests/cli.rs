@@ -668,3 +668,291 @@ fn jsonl_output_has_one_object_per_line() {
         assert!(parsed.is_object());
     }
 }
+
+// --- Nucleotide input ---
+
+// IGHV3-23, IGHD3-16 and IGHJ4: codon 1 through FR4, as in the Python guide
+const HEAVY_DNA: &str = "GAGGTGCAGCTGTTGGAGTCTGGGGGAGGCTTGGTACAGCCTGGGGGGTCCCTGAGACTCTCCTGTGCAGCCTCTGGATTCACCTTTAGCAGCTATGCCATGAGCTGGGTCCGCCAGGCTCCAGGGAAGGGGCTGGAGTGGGTCTCAGCTATTAGTGGTAGTGGTGGTAGCACATACTACGCAGACTCCGTGAAGGGCCGGTTCACCATCTCCAGAGACAATTCCAAGAACACGCTGTATCTGCAAATGAACAGCCTGAGAGCCGAGGACACGGCCGTATATTACTGTGCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTACTGGGGCCAAGGAACCCTGGTCACCGTCTCCTCA";
+
+// The read with one base lost in FR3, from the codon at IMGT 81
+fn heavy_dna_with_a_lost_base() -> String {
+    format!("{}{}", &HEAVY_DNA[..217], &HEAVY_DNA[218..])
+}
+
+fn reverse_complement(dna: &str) -> String {
+    dna.chars()
+        .rev()
+        .map(|base| match base {
+            'A' => 'T',
+            'T' => 'A',
+            'C' => 'G',
+            'G' => 'C',
+            other => other,
+        })
+        .collect()
+}
+
+#[test]
+fn nucleotide_number_tsv_has_a_row_per_codon() {
+    let output = immunum()
+        .args(["number", "--nucleotide", HEAVY_DNA])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let rows: Vec<Vec<&str>> = stdout.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(
+        rows[0],
+        [
+            "sequence_id",
+            "chain",
+            "scheme",
+            "confidence",
+            "position",
+            "residue",
+            "codon_start",
+            "codon_end",
+            "frameshift",
+            "strand",
+            "is_productive",
+            "error",
+            "error_kind"
+        ]
+    );
+    // The confidence changes whenever scoring is tuned: only check it is one, then leave it out
+    let confidence: f32 = rows[1][3].parse().unwrap();
+    assert!((0.0..=1.0).contains(&confidence), "{confidence}");
+    assert_eq!(
+        [&rows[1][..3], &rows[1][4..]].concat(),
+        ["seq_1", "H", "IMGT", "1", "E", "0", "3", "", "forward", "true", "", ""]
+    );
+    let residues: String = rows[1..].iter().map(|row| row[5]).collect();
+    assert!(residues.starts_with("EVQLLESGG"));
+    assert!(residues.ends_with("WGQGTLVTVSS"));
+}
+
+#[test]
+fn nucleotide_number_reports_a_repaired_frameshift() {
+    let read = heavy_dna_with_a_lost_base();
+    let output = immunum().args(["number", "-n", &read]).output().unwrap();
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut shifted: Vec<Vec<&str>> = stdout
+        .lines()
+        .skip(1)
+        .map(|l| l.split('\t').collect::<Vec<_>>())
+        .filter(|row| !row[8].is_empty())
+        .collect();
+    // The confidence changes whenever scoring is tuned: only check it is one, then leave it out
+    for row in &mut shifted {
+        let confidence: f32 = row.remove(3).parse().unwrap();
+        assert!((0.0..=1.0).contains(&confidence), "{confidence}");
+    }
+    assert_eq!(
+        shifted,
+        [[
+            "seq_1",
+            "H",
+            "IMGT",
+            "81",
+            "X",
+            "216",
+            "218",
+            "deletion 1",
+            "forward",
+            "false",
+            "",
+            ""
+        ]]
+    );
+
+    let output = immunum()
+        .args(["number", "-n", "-f", "jsonl", &read])
+        .output()
+        .unwrap();
+    let record: serde_json::Value =
+        serde_json::from_str(String::from_utf8(output.stdout).unwrap().trim()).unwrap();
+    assert_eq!(
+        record["frameshifts"],
+        serde_json::json!([{"position": "81", "kind": "deletion", "length": 1, "imputed": false}])
+    );
+    assert_eq!(record["codon_spans"]["81"], serde_json::json!([216, 218]));
+    assert_eq!(record["is_productive"], false);
+    assert_eq!(record["strand"], "forward");
+}
+
+#[test]
+fn nucleotide_number_reads_the_reverse_strand_unless_told_not_to() {
+    let read = reverse_complement(HEAVY_DNA);
+    let output = immunum()
+        .args(["number", "-n", "-f", "jsonl", &read])
+        .output()
+        .unwrap();
+    let record: serde_json::Value =
+        serde_json::from_str(String::from_utf8(output.stdout).unwrap().trim()).unwrap();
+    assert_eq!(record["strand"], "reverse");
+    assert_eq!(record["chain"], "H");
+
+    let output = immunum()
+        .args(["number", "-n", "--forward-only", "-f", "jsonl", &read])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let record: serde_json::Value =
+        serde_json::from_str(String::from_utf8(output.stdout).unwrap().trim()).unwrap();
+    assert_eq!(record["error_kind"], "low_confidence");
+}
+
+#[test]
+fn nucleotide_number_without_repair_has_no_frameshifts() {
+    let output = immunum()
+        .args([
+            "number",
+            "-n",
+            "--no-repair",
+            "-f",
+            "jsonl",
+            &heavy_dna_with_a_lost_base(),
+        ])
+        .output()
+        .unwrap();
+    let record: serde_json::Value =
+        serde_json::from_str(String::from_utf8(output.stdout).unwrap().trim()).unwrap();
+    assert_eq!(record["frameshifts"], serde_json::json!([]));
+    let spans = record["codon_spans"].as_object().unwrap();
+    assert!(spans
+        .values()
+        .all(|span| span[1].as_u64().unwrap() - span[0].as_u64().unwrap() == 3));
+}
+
+#[test]
+fn nucleotide_options_need_nucleotide() {
+    for option in ["--no-repair", "--forward-only"] {
+        immunum()
+            .args(["number", option, HEAVY_DNA])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--nucleotide"));
+    }
+}
+
+#[test]
+fn nucleotide_segment_writes_bases_then_amino_acids() {
+    let output = immunum()
+        .args(["segment", "-n", HEAVY_DNA])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let rows: Vec<Vec<&str>> = stdout.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(
+        rows[0][1..],
+        [
+            "prefix",
+            "fr1",
+            "cdr1",
+            "fr2",
+            "cdr2",
+            "fr3",
+            "cdr3",
+            "fr4",
+            "postfix",
+            "fr1_aa",
+            "cdr1_aa",
+            "fr2_aa",
+            "cdr2_aa",
+            "fr3_aa",
+            "cdr3_aa",
+            "fr4_aa",
+            "strand",
+            "error",
+            "error_kind"
+        ]
+    );
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1][1..10].concat(), HEAVY_DNA);
+    assert_eq!(
+        rows[1][7],
+        "GCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTAC"
+    );
+    assert_eq!(rows[1][15], "AKGHDYVWGSYAYTRTIDY");
+    assert_eq!(rows[1][17], "forward");
+}
+
+#[test]
+fn nucleotide_segment_json_has_bases_and_amino_acids() {
+    let output = immunum()
+        .args(["segment", "-n", "-f", "jsonl"])
+        .write_stdin(format!("{HEAVY_DNA}\nACGT\n"))
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let records: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("valid jsonl"))
+        .collect();
+    assert_eq!(
+        records[0]["bases"]["cdr3"],
+        "GCGAAAGGGCATGATTACGTTTGGGGGAGTTATGCTTATACCAGGACAATTGACTAC"
+    );
+    assert_eq!(records[0]["amino_acids"]["cdr3"], "AKGHDYVWGSYAYTRTIDY");
+    assert_eq!(records[0]["strand"], "forward");
+    assert!(records[0]["error"].is_null());
+    assert!(records[1]["bases"].is_null());
+    assert_eq!(records[1]["error_kind"], "invalid_sequence");
+}
+
+#[test]
+fn nucleotide_all_domains_of_an_scfv_read() {
+    let kappa = "GACATCCAGATGACCCAGTCTCCATCTTCCGTGTCTGCATCTGTAGGAGACAGAGTCACCATCACTTGTCGGGCGAGTCAGGGTATTAGCAGCTGGTTAGCCTGGTATCAGCAGAAACCAGGGAAAGCCCCTAAGCTCCTGATCTATGCTGCATCCAGTTTGCAAAGTGGGGTCCCATCAAGGTTCAGCGGCAGTGGATCTGGGACAGATTTCACTCTCACCATCAGCAGCCTGCAGCCTGAAGATTTTGCAACTTACTATTGTCAACAGGCTAACAGTTTCCCTCACACTTTTGGCCAGGGGACCAAGCTGGAGATCAAA";
+    let scfv = format!("{HEAVY_DNA}{}{kappa}", "GGTGGAGGCGGTTCA".repeat(3));
+    let output = immunum()
+        .args([
+            "segment",
+            "-n",
+            "--all-domains",
+            "-f",
+            "jsonl",
+            &reverse_complement(&scfv),
+        ])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let records: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("valid jsonl"))
+        .collect();
+    let summary: Vec<_> = records
+        .iter()
+        .map(|r| {
+            (
+                r["domain"].clone(),
+                r["amino_acids"]["cdr3"].clone(),
+                r["strand"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (0.into(), "AKGHDYVWGSYAYTRTIDY".into(), "reverse".into()),
+            (1.into(), "QQANSFPHT".into(), "reverse".into()),
+        ]
+    );
+    let rebuilt: String = records
+        .iter()
+        .flat_map(|r| {
+            SEGMENT_COLUMNS[..9]
+                .iter()
+                .map(|&c| r["bases"][c].as_str().unwrap().to_string())
+        })
+        .collect();
+    assert_eq!(rebuilt, scfv);
+}

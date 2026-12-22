@@ -19,10 +19,19 @@ Match on the code, not the message: messages are for people and can be reworded.
 | `invalid_min_confidence` | raised             | `min_confidence` outside `[0, 1]`                            |
 | `invalid_sequence`       | returned           | a sequence shorter than 30 or longer than 10,000 residues, or holding a non-letter |
 | `low_confidence`         | returned           | no alignment reaches `min_confidence` (see [Confidence](../concepts.md#confidence)) |
-| `domain_too_short`       | returned           | from `*_domains` only: the best alignment is confident but shorter than a domain (30 residues), and no other domain is found |
+| `domain_too_short`       | returned           | from `*_domains` only for amino acids, from every method for nucleotide reads: the best alignment is confident but shorter than a domain (30 residues), and no other domain is found |
 
 `number_domains` and `segment_domains` never return an empty list: a sequence without a domain, or
 an invalid one, gives a single result with the error set.
+
+`NucleotideAnnotator` (experimental) counts bases instead of residues: a read is
+`invalid_sequence` when it is shorter than 90 or longer than 30,000 bases, or holds a character
+other than A, C, G, T, U or N. IUPAC ambiguity codes other than N (R, Y, S, W, K, M, B, D, H, V)
+are rejected too: replace them with N before numbering. A codon containing N translates to `X`.
+A domain of fewer than 30 residues (codons) is `domain_too_short`
+from every method, `number` and `segment` included, not only from `*_domains`.
+Lowercase bases are valid, but a read holding any is copied to uppercase first, so uppercase
+reads are faster.
 
 ## Python
 
@@ -117,7 +126,7 @@ console.log(failed.error);     // "sequence length 4 is below minimum 30"
 
 Setting up returns `immunum::Error`; numbering one sequence returns `immunum::SequenceError`, so a
 sequence's result can only fail with `InvalidSequence` or `LowConfidence`, plus `DomainTooShort`
-from the domain search. Both have `kind()`, the code every other interface reports, and both are
+from the domain search (and, for `nucleotide::Annotator`, from `number` and `segment` too). Both have `kind()`, the code every other interface reports, and both are
 `#[non_exhaustive]`:
 
 ```rust

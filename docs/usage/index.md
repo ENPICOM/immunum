@@ -14,11 +14,11 @@ a result with `error` set rather than stopping the batch; see [Errors](errors.md
 
 | Guide | For |
 |---|---|
-| [Command line](cli.md) | FASTA or plain-text files, shell pipelines; TSV and JSON output |
-| [Python](python.md) | `immunum.Annotator`, one sequence at a time or millions in a process pool |
-| [Polars](polars.md) | `immunum.polars`, numbering inside Polars queries on DataFrames and Parquet or CSV files |
-| [JavaScript](javascript.md) | The npm package for Node.js |
-| [Rust](rust.md) | The `immunum` crate |
+| [Command line](cli.md) | FASTA or plain-text files, shell pipelines; TSV and JSON output; `--nucleotide` for nucleotide reads (experimental) |
+| [Python](python.md) | `immunum.Annotator`, one sequence at a time or millions in a process pool; `immunum.NucleotideAnnotator` for nucleotide reads (experimental) |
+| [Polars](polars.md) | `immunum.polars`, numbering inside Polars queries on DataFrames and Parquet or CSV files; `number_nucleotide` and its siblings for nucleotide reads (experimental) |
+| [JavaScript](javascript.md) | The npm package for Node.js; `NucleotideAnnotator` for nucleotide reads (experimental) |
+| [Rust](rust.md) | The `immunum` crate; `immunum::nucleotide` for nucleotide reads (experimental) |
 | [Errors](errors.md) | What every interface raises or returns when something goes wrong |
 | [Upgrading to 2.0](upgrading.md) | What can break when coming from 1.x |
 

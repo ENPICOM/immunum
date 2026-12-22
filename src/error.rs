@@ -78,7 +78,7 @@ pub enum SequenceError {
 
     /// A search for every domain found none: the best alignment is confident but covers fewer
     /// residues than a domain must
-    #[error("domain length {length} is below minimum {minimum}")]
+    #[error("domain length {length} residues is below minimum {minimum} residues")]
     DomainTooShort { length: usize, minimum: usize },
 }
 
