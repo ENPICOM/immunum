@@ -189,14 +189,15 @@ assert not scheme_supports_chain("kabat", "B")  # only IMGT numbers TCR chains
 
 ## Batches, threads and processes
 
-An `Annotator` is safe to share between threads and can be pickled with its settings, so it works
-with `concurrent.futures` thread and process pools and with `multiprocessing`. Numbering holds the
-GIL, so a thread pool doesn't number faster than one thread; a process pool does, and for large
-datasets [Polars](polars.md) runs on every core without managing a pool yourself.
+A process pool numbers large batches fast: with 10 workers on a laptop, about 60,000 heavy chains a
+second, so a million sequences take under 20 seconds. You don't need Polars for that. If your data
+is already in a DataFrame or a Parquet or CSV file, [Polars](polars.md) numbers it inside the query
+instead.
+
+Use a `ProcessPoolExecutor`, not a thread pool: a thread pool numbers no faster than one thread.
 
 ```python
-import pickle
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 
 from immunum import Annotator
 
@@ -206,13 +207,13 @@ sequences = [
     "DIQMTQSPSSLSASVGDRVTITCRASQDVNTAVAWYQQKPGKAPKLLIYSASFLYSGVPSRFSGSRSGTDFTLTISSLQPEDFATYYCQQHYTTPPTFGQGTKVEIK",
 ]
 
-with ThreadPoolExecutor() as pool:
-    chains = [r.chain for r in pool.map(annotator.number, sequences)]
+with ProcessPoolExecutor() as pool:
+    chains = [r.chain for r in pool.map(annotator.number, sequences, chunksize=2000)]
 assert chains == ["H", "K"]
-
-copy = pickle.loads(pickle.dumps(annotator))
-assert copy.number(sequences[0]).chain == "H"
 ```
+
+`chunksize` sends the sequences to the workers in batches, so most of the time goes to numbering
+rather than to passing sequences and results between processes.
 
 ## Errors
 

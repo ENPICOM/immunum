@@ -8,8 +8,8 @@ it sequences.
 | You have | Use | Why |
 |---|---|---|
 | A FASTA file, or sequences in a shell pipeline | [Command line](usage/cli.md) | No code: TSV or JSON out, one record per residue or per sequence |
-| A few sequences up to tens of thousands, in Python | [Python](usage/python.md) (`immunum.Annotator`) | Plain objects per sequence; thread-safe and picklable, so it fits thread and process pools |
-| Hundreds of thousands of sequences or more, or data already in a DataFrame | [Polars](usage/polars.md) (`immunum.polars`) | Runs inside a Polars query on every core, streams larger-than-memory files, and only computes the columns you keep |
+| Sequences in Python, from a few to millions | [Python](usage/python.md) (`immunum.Annotator`) | Plain objects per sequence; a [process pool](usage/python.md#batches-threads-and-processes) numbers on every core |
+| Data already in a DataFrame or a Parquet or CSV file | [Polars](usage/polars.md) (`immunum.polars`) | Runs inside a Polars query on every core, streams larger-than-memory files, and only computes the columns you keep |
 | A Node.js service or tool | [JavaScript](usage/javascript.md) (npm `immunum`) | WebAssembly build of the core with TypeScript types |
 | A Rust program | [Rust](usage/rust.md) (crate `immunum`) | The core library itself, with no Python or JavaScript runtime |
 | One sequence to look at | [Demo](demo.md) | Runs in your browser; nothing to install |

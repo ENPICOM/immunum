@@ -384,8 +384,8 @@ for antibodies is where ANARCI and antpack agree.
 
 ### Is the Annotator thread-safe? Can I pickle it?
 
-Yes. In Python an `Annotator` can be shared between threads and pickled with
-its settings, so it works with thread and process pools; see
+Yes. In Python an `Annotator` is thread-safe and picklable, so it works in a process pool, which
+numbers on every core; see
 [Batches, threads and processes](usage/python.md#batches-threads-and-processes). In Rust it is
 `Send`, `Sync` and `Clone`; see [Sharing an annotator](usage/rust.md#sharing-an-annotator).
 
