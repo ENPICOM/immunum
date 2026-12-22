@@ -527,7 +527,7 @@ dependencies = [
     { name = "pyhmmer" },
     { name = "pyyaml" },
     { name = "requests" },
-    { name = "rich", version = "15.0.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "rich" },
     { name = "typer" },
     { name = "urllib3" },
 ]
@@ -644,14 +644,14 @@ polars = [
 
 [package.dev-dependencies]
 benchmark = [
-    { name = "anarci", marker = "python_full_version >= '3.11'" },
-    { name = "antpack", marker = "python_full_version >= '3.11'" },
-    { name = "biopython", marker = "python_full_version >= '3.11'" },
+    { name = "anarci", marker = "python_full_version >= '3.12'" },
+    { name = "antpack", marker = "python_full_version >= '3.12'" },
+    { name = "biopython", marker = "python_full_version >= '3.12'" },
     { name = "gracer", marker = "python_full_version >= '3.12'" },
-    { name = "polars", marker = "python_full_version >= '3.11'" },
-    { name = "psutil", marker = "python_full_version >= '3.11'" },
-    { name = "scikit-bio", marker = "python_full_version >= '3.11'" },
-    { name = "typer", marker = "python_full_version >= '3.11'" },
+    { name = "polars", marker = "python_full_version >= '3.12'" },
+    { name = "psutil", marker = "python_full_version >= '3.12'" },
+    { name = "scikit-bio", marker = "python_full_version >= '3.12'" },
+    { name = "typer", marker = "python_full_version >= '3.12'" },
 ]
 dev = [
     { name = "coverage", marker = "python_full_version >= '3.11'" },
@@ -690,7 +690,7 @@ test = [
 ]
 
 [package.group-requires-python]
-benchmark = ">=3.11"
+benchmark = ">=3.12"
 dev = ">=3.11"
 
 [package.metadata]
@@ -699,14 +699,14 @@ provides-extras = ["polars"]
 
 [package.metadata.requires-dev]
 benchmark = [
-    { name = "anarci", marker = "python_full_version >= '3.11'", specifier = "==2026.2.13.2" },
-    { name = "antpack", marker = "python_full_version >= '3.11'", specifier = "==0.3.8.6.2" },
-    { name = "biopython", marker = "python_full_version >= '3.11'", specifier = ">=1.86" },
+    { name = "anarci", marker = "python_full_version >= '3.12'", specifier = "==2026.2.13.2" },
+    { name = "antpack", marker = "python_full_version >= '3.12'", specifier = "==0.3.8.6.2" },
+    { name = "biopython", marker = "python_full_version >= '3.12'", specifier = ">=1.86" },
     { name = "gracer", marker = "python_full_version >= '3.12'", specifier = "==1.4.0" },
-    { name = "polars", marker = "python_full_version >= '3.11'", specifier = ">1.30.0" },
-    { name = "psutil", marker = "python_full_version >= '3.11'", specifier = ">=5.9.8" },
-    { name = "scikit-bio", marker = "python_full_version >= '3.11'", specifier = "==0.6.2" },
-    { name = "typer", marker = "python_full_version >= '3.11'", specifier = ">=0.24.1" },
+    { name = "polars", marker = "python_full_version >= '3.12'", specifier = ">1.30.0" },
+    { name = "psutil", marker = "python_full_version >= '3.12'", specifier = ">=5.9.8" },
+    { name = "scikit-bio", marker = "python_full_version >= '3.12'", specifier = "==0.6.2" },
+    { name = "typer", marker = "python_full_version >= '3.12'", specifier = ">=0.24.1" },
 ]
 dev = [
     { name = "coverage", marker = "python_full_version >= '3.11'", specifier = ">=7.10.6" },
@@ -1728,34 +1728,8 @@ wheels = [
 
 [[package]]
 name = "rich"
-version = "14.3.3"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version == '3.11.*' and sys_platform == 'win32'",
-    "python_full_version == '3.11.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.11.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-]
-dependencies = [
-    { name = "markdown-it-py" },
-    { name = "pygments" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/b3/c6/f3b320c27991c46f43ee9d856302c70dc2d0fb2dba4842ff739d5f46b393/rich-14.3.3.tar.gz", hash = "sha256:b8daa0b9e4eef54dd8cf7c86c03713f53241884e814f4e2f5fb342fe520f639b", size = 230582, upload-time = "2026-02-19T17:23:12.474Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/14/25/b208c5683343959b670dc001595f2f3737e051da617f66c31f7c4fa93abc/rich-14.3.3-py3-none-any.whl", hash = "sha256:793431c1f8619afa7d3b52b2cdec859562b950ea0d4b6b505397612db8d5362d", size = 310458, upload-time = "2026-02-19T17:23:13.732Z" },
-]
-
-[[package]]
-name = "rich"
 version = "15.0.0"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.14' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-]
 dependencies = [
     { name = "markdown-it-py" },
     { name = "pygments" },
@@ -2035,8 +2009,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
     { name = "click" },
-    { name = "rich", version = "14.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "rich", version = "15.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "rich" },
     { name = "shellingham" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/f5/24/cb09efec5cc954f7f9b930bf8279447d24618bb6758d4f6adf2574c41780/typer-0.24.1.tar.gz", hash = "sha256:e39b4732d65fbdcde189ae76cf7cd48aeae72919dea1fdfc16593be016256b45", size = 118613, upload-time = "2026-02-21T16:54:40.609Z" }

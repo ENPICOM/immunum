@@ -35,6 +35,7 @@ from __future__ import annotations
 import csv
 import ctypes
 import gc
+import hashlib
 import math
 import multiprocessing
 import multiprocessing.pool
@@ -410,6 +411,11 @@ def _load_imgt3d() -> list[dict]:
         return list(csv.DictReader(f, delimiter="\t"))
 
 
+def _reference_sha256() -> str:
+    """Checksum of the reference each tool's saved numbering was made against"""
+    return hashlib.sha256(IMGT3D.read_bytes()).hexdigest()
+
+
 def _labels_within(found: list[Domain], lo: int, hi: int) -> list[str]:
     """The label of each residue in [lo, hi) from the domain overlapping it most, `-` where none"""
 
@@ -440,6 +446,7 @@ def accuracy(
     versions = _versions()
     typer.echo(", ".join(f"{k} {v}" for k, v in versions.items()))
     PREDICTIONS.mkdir(parents=True, exist_ok=True)
+    reference_sha256 = _reference_sha256()
     rows: list[dict] = []
 
     for tool in tools or TOOLS:
@@ -470,6 +477,7 @@ def accuracy(
             out.write("id\tinput\tnumbering\n")
             for (id_, kind), labels in sorted(predictions.items()):
                 out.write(f"{id_}\t{kind}\t{' '.join(labels)}\n")
+        (PREDICTIONS / f"{tool}.reference").write_text(reference_sha256)
 
         # Per chain and input: domains, exact, residues, correct, and residues per region
         stats: dict[tuple[str, str], Counter] = defaultdict(Counter)
@@ -527,10 +535,22 @@ def disputes(
     every other tool (immunum errors). Consecutive residues are one event, keyed on where the run
     starts."""
     rows = {r["id"]: r for r in _load_imgt3d()}
+    reference_sha256 = _reference_sha256()
     preds: dict[str, dict[str, list[str]]] = {}
     for tool in TOOLS:
         path = PREDICTIONS / f"{tool}.tsv"
         if path.exists():
+            made_against = PREDICTIONS / f"{tool}.reference"
+            if (
+                not made_against.exists()
+                or made_against.read_text() != reference_sha256
+            ):
+                typer.echo(
+                    f"The saved numbering of {tool} is from an older reference: "
+                    f"run `accuracy --tools {tool}` again",
+                    err=True,
+                )
+                raise typer.Exit(1)
             with path.open() as f:
                 preds[tool] = {
                     p["id"]: p["numbering"].split(" ")
@@ -542,6 +562,9 @@ def disputes(
         typer.echo("No saved numbering of immunum: run `accuracy` first", err=True)
         raise typer.Exit(1)
     others = [t for t in tools if t != "immunum"]
+    if not others:
+        typer.echo("No saved numbering of another tool: run `accuracy` first", err=True)
+        raise typer.Exit(1)
     tables = {
         f"IMGT against at least {min_tools} tools": lambda t, calls: (
             sum(c != t for c in calls.values()) >= min_tools

@@ -1,7 +1,7 @@
 # ANARCI/AntPack reference set
 
-The reference numbering immunum was validated against before the [IMGT/3Dstructure-DB set](../imgt3d/),
-and the only reference for the Kabat, Chothia, Martin and AHo schemes. Its truth comes from the numbering
+immunum was validated against this set before the [IMGT/3Dstructure-DB set](../imgt3d/) was added, and
+it's still the only reference for the Kabat, Chothia, Martin and AHo schemes. Its numbering comes from the
 tools themselves, so it measures agreement with them rather than correctness:
 
 - Antibody chains (H, K, L) are unique PDB structures where AntPack and ANARCI assign the same IMGT

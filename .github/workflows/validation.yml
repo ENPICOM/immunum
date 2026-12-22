@@ -29,6 +29,8 @@ jobs:
         with:
           # A pull request checks out its merge commit; its first parent is the base
           fetch-depth: 2
+          # The build runs the pull request's code; the gh steps get their token from GH_TOKEN
+          persist-credentials: false
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2

@@ -9,7 +9,7 @@ the reasons domains were dropped are in `manifest.json`.
 
 | Column | Content |
 |---|---|
-| `id` | `<pdb>_<chain>_<domain_start>` |
+| `id` | `<pdb>_<chain_id>_<domain_start>` |
 | `pdb`, `chain_id` | PDB entry and author chain ID |
 | `chain` | Chain type the domain is numbered as: H, K, L, A, B, G or D |
 | `scheme` | Always `imgt` |

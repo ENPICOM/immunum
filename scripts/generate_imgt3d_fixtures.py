@@ -143,7 +143,8 @@ def cdr12_insertion_order(labels: list[str]) -> list[str] | None:
     IMGT's chart gives an insertion order only for CDR3 (112.1, 111.1, 112.2, ...). For CDR1 and
     CDR2, IMGT/3Dstructure-DB puts every insertion after one position (32.1, 32.2, ... or 60.1,
     60.2, ...), while ANARCI, AntPack, GRACER and immunum all apply the CDR3 order at 32/33 and
-    60/61 (33.1, 32.1, 33.2, ...). The reference follows the tools: that's the agreed standard.
+    60/61: the first insertion takes 33A, the next 32A, then 33B, and so on, so the residues read
+    32A, 32B, ..., 33B, 33A. The reference follows the tools: that's the agreed standard.
     """
     out = list(labels)
     for low, high in (("32", "33"), ("60", "61")):
