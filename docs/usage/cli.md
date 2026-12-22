@@ -163,7 +163,7 @@ A read must be 90 to 30,000 bases of A, C, G, T, U and N, upper or lower case; a
 
 ### number
 
-TSV has one row per numbered codon. The first six columns are as for amino acids, so `position` is still `$5` in awk; five columns follow `residue`. The column numbers below are without `--all-domains`, which inserts `domain` as column 2 and moves every later column one to the right, so `position` becomes `$6` and `frameshift` `$10`:
+TSV has one row per numbered codon. The first six columns are as for amino acids, so `position` is still `$5` in awk; five new columns come between `residue` and `error`, so `error` and `error_kind` move from columns 7 and 8 to 12 and 13. The column numbers below are without `--all-domains`, which inserts `domain` as column 2 and moves every later column one to the right, so `position` becomes `$6` and `frameshift` `$10`:
 
 | # | Column | Content |
 | --- | --- | --- |
