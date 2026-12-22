@@ -7,9 +7,15 @@ import polars
 
 import immunum.polars as imp
 
-FIXTURES = Path(__file__).parent.parent / "fixtures" / "validation"
+DOMAINS = (
+    Path(__file__).parent.parent
+    / "fixtures"
+    / "validation"
+    / "anarci_antpack"
+    / "domains.tsv"
+)
 
-# (fixture_stem, chains, scheme)
+# (benchmark ID, chains, scheme); the ID names the chain and scheme, as Bencher has tracked them
 FIXTURE_PARAMS = [
     ("ab_H_imgt", ["IGH"], "IMGT"),
     ("ab_K_imgt", ["IGK"], "IMGT"),
@@ -25,7 +31,12 @@ FIXTURE_PARAMS = [
 
 
 def load_sequences(stem: str) -> polars.DataFrame:
-    return polars.read_csv(FIXTURES / f"{stem}.csv", columns=["sequence"])
+    _, chain, scheme = stem.split("_")
+    return (
+        polars.read_csv(DOMAINS, separator="\t", quote_char=None)
+        .filter(polars.col("chain") == chain, polars.col("scheme") == scheme)
+        .select(sequence="domain_seq")
+    )
 
 
 def run_numbering(

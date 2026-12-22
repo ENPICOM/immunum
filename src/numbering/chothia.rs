@@ -2,7 +2,7 @@
 //!
 //! Derived from the ANARCI `number_chothia_heavy` / `number_chothia_light` schemes
 //! (see `anarci_source_files/schemes.py`) and validated against the consensus
-//! fixtures in `fixtures/validation/ab_*_chothia.csv`.
+//! fixtures in `fixtures/validation/anarci_antpack` (Chothia rows).
 //!
 //! Chothia uses sequential insertion patterns:
 //! - CDR1 insertions on 31 (heavy) / 30 (light)

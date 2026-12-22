@@ -54,7 +54,6 @@ test = [
     "pytest-markdown-docs>=0.9.1",
     "pytest-xdist>=3.8.0",
     "pytest>=8.4.2",
-    "rtoml>=0.14.0",
 ]
 dev = [
     { include-group = "test" },
@@ -69,11 +68,15 @@ dev = [
     "ruff>=0.15.4",
     "ty>=0.0.19",
 ]
+# The tools immunum is compared with, pinned so a re-run measures the same versions. antpack stays
+# on 0.3.8.6.2, the last GPL release before its licence changed to academic, non-commercial use only.
 benchmark = [
     { include-group = "polars" },
-    "anarcii>=2.0.5",
-    "antpack~=0.2.7",
+    "anarci==2026.2.13.2",
+    "antpack==0.3.8.6.2",
     "biopython>=1.86",
+    "gracer==1.4.0",
+    "psutil>=5.9.8",
     "scikit-bio==0.6.2",
     "typer>=0.24.1",
 ]
@@ -85,10 +88,11 @@ cache-keys = [{ file = "./Cargo.toml" }, { file = "./**/*.rs" }]
 
 # The package supports 3.10, which is end-of-life; the dev tools don't have to. filelock
 # (via pre-commit, and torch for the benchmarks) only fixes its security advisories in
-# releases that require 3.11, and pysentry flags every version in the lock.
+# releases that require 3.11, and pysentry flags every version in the lock. GRACER, in the
+# benchmarks, requires 3.12.
 [tool.uv.dependency-groups]
 dev = { requires-python = ">=3.11" }
-benchmark = { requires-python = ">=3.11" }
+benchmark = { requires-python = ">=3.12" }
 
 [tool.uv.workspace]
 members = ["."]
@@ -110,7 +114,6 @@ immunum-rs = { workspace = true }
 
 
 [tool.pytest.ini_options]
-markers = ["slow: mark test as slow (requires full validation fixtures)"]
 addopts = "--markdown-docs --doctest-modules --ignore=docs/assets/wasm"
 testpaths = ["docs", "tests", "immunum"]
 

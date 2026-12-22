@@ -1,0 +1,90 @@
+name: Validation
+
+# Numbers every reference set in fixtures/validation. On main the per-sequence results are kept as
+# an artifact; on a pull request they're compared with its base's, and the job summary lists every
+# sequence numbered better or worse. A sequence numbered worse fails the job unless the pull request
+# has the `accuracy-change` label.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    # Labelled too, so adding or removing `accuracy-change` re-runs the comparison
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  VALIDATE: cargo run --profile validate --features dev-tools --bin validate --
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # A pull request checks out its merge commit; its first parent is the base
+          fetch-depth: 2
+          # The build runs the pull request's code; the gh steps get their token from GH_TOKEN
+          persist-credentials: false
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Validate
+        run: $VALIDATE run --output results.tsv
+
+      - name: Check BENCHMARKS.toml is up to date
+        run: $VALIDATE summary --check results.tsv
+
+      - name: Keep the results
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-results
+          path: results.tsv
+
+      - name: Results of the base
+        id: base
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(git rev-parse HEAD^1)
+          run=$(gh run list --workflow validation.yml --commit "$base" --status success \
+            --json databaseId --jq '.[0].databaseId')
+          if [ -n "$run" ] && gh run download "$run" --name validation-results --dir base; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "No results kept for $base: validating it"
+          git worktree add ../base "$base"
+          if [ ! -f ../base/src/bin/validate/main.rs ]; then
+            echo "The base has no validate tool, so there's nothing to compare with." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          (cd ../base && $VALIDATE run --output "$GITHUB_WORKSPACE/base/results.tsv")
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Compare with the base
+        if: steps.base.outputs.found == 'true'
+        env:
+          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'accuracy-change') }}
+        run: |
+          set +e
+          $VALIDATE diff base/results.tsv results.tsv >> "$GITHUB_STEP_SUMMARY"
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            exit "$code"
+          fi
+          if [ "$ACCEPTED" = true ]; then
+            echo "Accepted by the \`accuracy-change\` label." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::Some sequences are numbered worse than on the base; the job summary lists them. Add the accuracy-change label to accept it."
+          exit 1

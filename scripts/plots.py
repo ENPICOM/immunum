@@ -9,59 +9,36 @@
 # ]
 # ///
 
-import glob
-
 import polars as pl
 import altair as alt
 
 
 # ── Load data ────────────────────────────────────────────────────────────────
-accuracy_files = glob.glob("resources/benchmark_results/results_*_imgt.csv")
-acc_df = pl.concat([pl.read_csv(f) for f in accuracy_files])
-
+# One row per tool, chain and input (domain alone or full chain) on IMGT/3Dstructure-DB
+acc_df = pl.read_csv("resources/benchmark_results/results_accuracy.csv")
 speed_df = pl.read_csv("resources/benchmark_results/results_speed.csv")
 
-# Derive available values from data
-acc_sizes = sorted(acc_df["sample_size"].unique().to_list())
-acc_size_label = ", ".join(f"n={s:,}" for s in acc_sizes)
-
-# Summarise accuracy data (mean per tool/chain/segment)
 segments = ["FR1", "CDR1", "FR2", "CDR2", "FR3", "CDR3", "FR4"]
-acc_summary = (
-    acc_df.group_by(["tool", "chain"])
-    .agg([pl.col(s).mean() for s in segments])
-    .sort(["chain", "tool"])
-)
 
 # ── Plots 1 & 3: Performance boxplots at fixed batch size ────────────────────
 BATCH_SIZE = 10_000
 
-single_tools = [
-    "immunum_singlethreaded",
-    "anarci",
-    "anarcii2",
-    "antpack",
-]
 single_label_map = {
     "immunum_singlethreaded": "immunum",
     "anarci": "anarci",
-    "anarcii2": "anarcii2",
     "antpack": "antpack",
+    "gracer": "gracer",
+    "gracer_nw": "gracer (NW)",
 }
-mt_tools = [
-    "immunum_multithreaded",
-    "antpack_parallel",
-    "anarci_parallel",
-    "anarcii2_parallel",
-]
+single_tools = list(single_label_map)
 mt_label_map = {
     "immunum_multithreaded": "immunum",
     "antpack_parallel": "antpack",
     "anarci_parallel": "anarci",
-    "anarcii2_parallel": "anarcii2",
+    "gracer_parallel": "gracer",
+    "gracer_nw_parallel": "gracer (NW)",
 }
-
-METHODS = ["immunum", "anarci", "anarcii2", "antpack"]
+mt_tools = list(mt_label_map)
 
 perf_base = speed_df.filter(pl.col("sample_size") == BATCH_SIZE).with_columns(
     (pl.col("sample_size") / pl.col("time_s")).alias("throughput")
@@ -199,14 +176,10 @@ plot_scaling = (
 
 # ── Plot 2: Correctness by chain and segment ──────────────────────────────────
 p2_data = (
-    acc_df.filter(
-        ~pl.col("tool").str.ends_with("_parallel")
-        & ~pl.col("tool").str.ends_with("_multithreaded")
-    )
-    .with_columns(pl.col("tool").replace(single_label_map).alias("method"))
-    .drop("tool")
+    acc_df.filter(pl.col("input") == "domain")
+    .rename({"tool": "method"})
     .unpivot(
-        index=["method", "chain", "round", "sample_size"],
+        index=["method", "chain"],
         on=segments,
         variable_name="segment",
         value_name="pct_correct",
@@ -214,7 +187,7 @@ p2_data = (
 )
 
 CHAIN_ORDER = ["H", "K", "L", "A", "B", "G", "D"]
-METHOD_ORDER = ["immunum", "antpack", "anarci", "anarcii2"]
+METHOD_ORDER = ["immunum", "antpack", "anarci", "gracer"]
 
 p2_pdf = p2_data.to_pandas()
 
@@ -226,7 +199,7 @@ for i, method in enumerate(METHOD_ORDER):
     base = alt.Chart(sub)
     bars = base.mark_bar(opacity=0.7).encode(
         y=alt.Y(
-            "mean(pct_correct):Q",
+            "pct_correct:Q",
             title="% Correct" if i == 0 else "",
             axis=alt.Axis(labelFontSize=8, titleFontSize=9),
         ),
@@ -242,18 +215,11 @@ for i, method in enumerate(METHOD_ORDER):
             "method",
             "chain",
             "segment",
-            alt.Tooltip("mean(pct_correct):Q", format=".2f", title="Mean %"),
-            alt.Tooltip("stdev(pct_correct):Q", format=".2f", title="Std %"),
+            alt.Tooltip("pct_correct:Q", format=".2f", title="% correct"),
         ],
     )
-    errorbars = base.mark_errorbar(extent="stdev").encode(
-        x=alt.X("segment:N", sort=segments),
-        y=alt.Y("pct_correct:Q"),
-        color=alt.Color("method:N", legend=None),
-    )
     c = (
-        (bars + errorbars)
-        .properties(width=90, height=60, title=alt.TitleParams(method, fontSize=11))
+        bars.properties(width=90, height=60, title=alt.TitleParams(method, fontSize=11))
         .facet(
             row=alt.Row(
                 "chain:N",
@@ -274,7 +240,9 @@ for i, method in enumerate(METHOD_ORDER):
 plot2 = alt.hconcat(
     *_method_cols,
     title=alt.TitleParams(
-        f"Correctness by segment ({acc_size_label})", fontSize=13, anchor="middle"
+        "Residues numbered as IMGT/3Dstructure-DB, by region (domain alone)",
+        fontSize=13,
+        anchor="middle",
     ),
     spacing=10,
 )

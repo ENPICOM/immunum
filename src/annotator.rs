@@ -557,7 +557,7 @@ mod tests {
     // Full IGH from the task description (FR1 through FR4)
     const FULL_IGH: &str = "EVQLVESGGGLVQPGGSLRLSCAASGFNVSYSSIHWVRQAPGKGLEWVAYIYPSSGYTSYADSVKGRFTISADTSKNTAYLQMNSLRAEDTAVYYCARSYSTKLAMDYWGQGTLVTVSS";
 
-    // PDB 1EFQ chain A, from fixtures/validation/ab_K_imgt.csv.
+    // PDB 1EFQ chain A, from fixtures/validation/anarci_antpack (K, IMGT).
     const KAPPA: &str = "DIVMTQSPDSLAVSLGERATINCKSSQSVLYSSNSKNYLAWYQDKPGQPPKLLIYWASTRESGVPDRFSGSGSGTDFTLTISSLQAEDVAVYYCQQYYSTPYSFGQGTKLEIK";
     // The human kappa constant region. AHo numbers the residue after a kappa domain as position 149.
     const KAPPA_CONSTANT: &str = "RTVAAPSVFIFPPSDEQLKSGTASVVCLLNNFYPREAKVQWKVDNALQSGNSQESVTEQDSKDSTYSLSSTLTLSKADYEKHKVYACEVTHQGLSSPVTKSFNRGEC";
@@ -1111,8 +1111,8 @@ mod tests {
         }
     }
 
-    /// The only heavy chains in `fixtures/validation/ab_H_imgt.csv` with a real FR2 deletion,
-    /// with ANARCI's IMGT numbering of FR2 (39-55). 5gjs_H has the same sequence as 5gjt_H.
+    /// The only heavy chains in `fixtures/validation/anarci_antpack` (H, IMGT) with a real FR2
+    /// deletion, with ANARCI's IMGT numbering of FR2 (39-55). 5gjs_H has the same sequence as 5gjt_H.
     const FR2_DELETION_HEAVY_CHAINS: &[(&str, &str, &str)] = &[
         (
             "5gjt_H",

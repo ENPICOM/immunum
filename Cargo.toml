@@ -27,7 +27,7 @@ include = [
 default = ["cli"]
 cli = ["dep:clap"]
 # The validation tools in src/bin, run from a checkout (they read fixtures/); not installed with
-# the CLI. `cargo run --features dev-tools --bin benchmark`
+# the CLI. `cargo run --profile validate --features dev-tools --bin validate -- run`
 dev-tools = ["cli", "dep:chrono", "dep:toml"]
 python = ["dep:pyo3", "dep:postcard", "dep:pyo3-build-config"]
 polars = [
@@ -87,6 +87,13 @@ codegen-units = 1
 debug = false
 lto = "fat"
 
+# Validation runs: optimised like a release, but quick to build
+[profile.validate]
+inherits = "release"
+codegen-units = 16
+lto = false
+incremental = true
+
 [lib]
 name = "immunum"
 path = "src/lib.rs"
@@ -98,13 +105,8 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [[bin]]
-name = "debug-validation"
-path = "src/bin/debug_validation.rs"
-required-features = ["dev-tools"]
-
-[[bin]]
-name = "benchmark"
-path = "src/bin/benchmark.rs"
+name = "validate"
+path = "src/bin/validate/main.rs"
 required-features = ["dev-tools"]
 
 [[bench]]

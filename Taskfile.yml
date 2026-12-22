@@ -170,10 +170,6 @@ tasks:
         desc: "Speed benchmark using Criterion (benches/speed_benchmark.rs)"
         cmd: cargo bench --no-default-features {{.CLI_ARGS}}
 
-    benchmark-comparison:
-        desc: "Speed + correctness benchmark: immunum vs antpack vs anarci (1k IGH sequences)"
-        cmd: uv run --group benchmark pytest benches/bench_comparison.py -v --benchmark-columns=min,mean,stddev --benchmark-group-by=func {{.CLI_ARGS}}
-
     benchmark-speed-polars:
         desc: "Speed benchmark for immunum polars across all chain/scheme fixtures"
         cmd: uv run pytest benches/bench_polars.py -v --benchmark-columns=min,mean,stddev --benchmark-group-by=func {{.CLI_ARGS}}
@@ -220,38 +216,77 @@ tasks:
             - task: bencher-rust
             - task: bencher-python
 
-    benchmark-accuracy:
-        desc: "Accuracy benchmark across all fixtures (1k sequences, 7 rounds each)"
+    build-benchmark:
+        desc: "Install the compared tools, GRACER's germline database and a release build of immunum, which an earlier dev build would otherwise stay in place of"
+        run: once
         cmds:
-            - |
-                for f in fixtures/validation/*_imgt.csv; do
-                  base=$(basename "$f" .csv)
-                  chain=$(echo "$base" | cut -d_ -f2)
-                  uv run --group benchmark python benches/bench_comparison.py \
-                    --chain "$chain" \
-                    --sizes 1000 --rounds 7 \
-                    --output "./resources/benchmark_results/results_${base}.csv" \
-                    --timeout 1m
-                done
+            - uv sync --all-extras --all-groups -C "build-args=--profile release" --reinstall-package immunum --locked
+            - uv run --no-sync gracer db build --preset vertebrate --preset tcr
+
+    benchmark-accuracy:
+        desc: "Accuracy of every tool on the IMGT/3Dstructure-DB reference set, per chain, domain alone and in its full chain"
+        deps: [build-benchmark]
+        cmd: uv run --no-sync python benches/bench_comparison.py accuracy {{.CLI_ARGS}}
+
+    benchmark-disputes:
+        desc: "Where IMGT/3Dstructure-DB disagrees with the tools, from the last benchmark-accuracy run"
+        cmd: uv run --no-sync python benches/bench_comparison.py disputes {{.CLI_ARGS}}
+
+    benchmark-headline:
+        desc: "The README comparison: 10,000 NGS antibody sequences (mixed H/K/L), 5 rounds, every tool on one core and on all"
+        deps: [build-benchmark]
+        cmd: |
+            uv run --no-sync python benches/bench_comparison.py speed \
+              --fasta fixtures/SRR_HKL_10k.fasta --rounds 5 \
+              --output ./resources/benchmark_results/results_headline.csv \
+              --timeout 30m {{.CLI_ARGS}}
 
     benchmark-speed:
         desc: "Speed benchmark: sizes 100..1M, 3 rounds, H/imgt. Pass CLI_ARGS to filter tools, e.g. -- --tools immunum"
+        deps: [build-benchmark]
         cmd: |
-            uv run --group benchmark python benches/bench_comparison.py \
-              --sizes 1_000_000 --sizes 500 --sizes 1000 --sizes 5000 --sizes 10_000 --sizes 50_000 --sizes 100_000 --sizes 500_000 --sizes 100 \
+            uv run --no-sync python benches/bench_comparison.py speed \
+              --sizes 100 --sizes 500 --sizes 1000 --sizes 5000 --sizes 10_000 --sizes 50_000 --sizes 100_000 --sizes 500_000 --sizes 1_000_000 \
               --rounds 3 --output ./resources/benchmark_results/results_speed.csv \
-              --timeout 10m --no-correctness-check {{.CLI_ARGS}}
+              --timeout 10m {{.CLI_ARGS}}
 
     benchmark:
-        desc: "Run all benchmarks and produce plots for them"
+        desc: "Run all comparisons with other tools and produce plots for them"
         cmds:
             - task: benchmark-accuracy
+            - task: benchmark-headline
             - task: benchmark-speed
             - task: plots
 
     plots:
         desc: "Produce plots from benchmark results"
         cmd: uv run --script scripts/plots.py
+
+    validate:
+        desc: "Number every reference set in fixtures/validation and update BENCHMARKS.toml"
+        cmds:
+            - cargo run --profile validate --features dev-tools --bin validate -- run
+            - cargo run --profile validate --features dev-tools --bin validate -- summary
+
+    validate-diff:
+        desc: "List the reference sequences numbered better or worse than on BASE (default main), e.g. task validate-diff BASE=v2.1.1"
+        vars:
+            BASE: '{{.BASE | default "main"}}'
+            WORKTREE: "{{.ROOT_DIR}}/target/validation/base"
+        cmds:
+            - cargo run --profile validate --features dev-tools --bin validate -- run
+            - git worktree add --force --detach {{.WORKTREE}} {{.BASE}}
+            - defer: git worktree remove --force {{.WORKTREE}}
+            # Its own target directory, kept between runs so the base builds incrementally
+            - >-
+                cd {{.WORKTREE}} && CARGO_TARGET_DIR={{.ROOT_DIR}}/target/validation/base-target
+                cargo run --profile validate --features dev-tools --bin validate --
+                run --output {{.ROOT_DIR}}/target/validation/base.tsv
+            - cargo run --profile validate --features dev-tools --bin validate -- diff target/validation/base.tsv
+
+    validate-show:
+        desc: "Show the numbering of reference sequences next to the reference, e.g. task validate-show -- imgt3d 1NFD_A_0 --input full"
+        cmd: cargo run --profile validate --features dev-tools --bin validate -- show {{.CLI_ARGS}}
 
     default:
         cmds:

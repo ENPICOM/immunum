@@ -2,7 +2,7 @@
 //!
 //! Derived from the ANARCI `number_martin_heavy` scheme (see
 //! `anarci_source_files/schemes.py`) and validated against the consensus fixtures
-//! in `fixtures/validation/ab_*_martin.csv`.
+//! in `fixtures/validation/anarci_antpack` (Martin rows).
 //!
 //! Martin heavy is identical to Chothia heavy except that FR3 insertions are placed
 //! explicitly on position 72 (rather than 82 as in Chothia).

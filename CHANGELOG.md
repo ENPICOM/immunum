@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A reference set built from IMGT/3Dstructure-DB, IMGT's own numbering of the IG and TR structures
+  in the PDB, so immunum's IMGT numbering is measured against IMGT rather than against other
+  numbering tools. Each domain is scored alone and inside its full chain; the benchmarks page shows
+  the results.
+
+### Changed
+- Documentation: the benchmarks page compares immunum's accuracy with AntPack, ANARCI and GRACER on
+  the IMGT/3Dstructure-DB set, instead of on references made by AntPack and ANARCI themselves.
+  ANARCII is no longer compared.
+
+### Removed
+- **Breaking:** the Rust `immunum::validation` module and its re-exports (`load_validation_csv`,
+  `validate_entry`, `ValidationEntry`, `ValidationResult`). It was test tooling for the old fixture
+  files; validation now lives in the `validate` developer tool (`--features dev-tools`).
+
 ## [2.1.1] - 2026-12-14
 
 ### Fixed

@@ -1,0 +1,44 @@
+{
+  "imgt_release": "202648-1",
+  "inputs": {
+    "IMGT3DNumComp.tgz": {
+      "url": "https://www.imgt.org/download/3Dstructure-DB/IMGT3DNumComp.tgz",
+      "sha256": "e79845e2a2fbe83474c8669b3891ee7a6127f76a3aacf3e9abed9f89999ed1e5"
+    },
+    "pdb_seqres.txt.gz": {
+      "url": "https://files.wwpdb.org/pub/pdb/derived_data/pdb_seqres.txt.gz",
+      "sha256": "a470607a2eebdb8982139370882dad8abf1a82861a89ab0508ed938956a577c9"
+    },
+    "species.json": {
+      "url": "https://data.rcsb.org/graphql",
+      "sha256": "8315c0e8861296f0f77046402e6513f7c8a6184b17ea7782fa75537bf70d73c2"
+    }
+  },
+  "v_domains_read": 19282,
+  "dropped": {
+    "IMGT breaks its CDR gap rule or numbers past 128": 50,
+    "IMGT misplaces a conserved residue (23, 41 or 104)": 271,
+    "IMGT numbers the same sequence differently": 39,
+    "chain not in SEQRES": 334,
+    "duplicate sequence": 10581,
+    "fragment (domain rows interleaved with another type)": 504,
+    "not contiguous in SEQRES (unobserved or modified residues)": 922,
+    "occurs twice in SEQRES": 2,
+    "residue without IMGT number": 127,
+    "structure ends inside CDR3": 80
+  },
+  "kept": {
+    "A": 258,
+    "B": 267,
+    "D": 12,
+    "G": 5,
+    "H": 3061,
+    "K": 2099,
+    "L": 670
+  },
+  "corrected": {
+    "cdr12_insertion_order": 11,
+    "cdr1_35_insertion": 28,
+    "fr3_single_gap_at_85": 9
+  }
+}
