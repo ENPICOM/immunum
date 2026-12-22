@@ -339,12 +339,7 @@ impl Annotator {
             // Align to all loaded chain types and find best match by raw alignment score
             let mut best: Option<(Chain, Alignment)> = None;
             for (chain, matrix) in &self.matrices {
-                let alignment = align(
-                    sequence,
-                    self.repair_frameshifts,
-                    &matrix,
-                    Some(&mut *buf),
-                );
+                let alignment = align(sequence, self.repair_frameshifts, matrix, Some(&mut *buf));
                 let is_better = match &best {
                     Some((_, prev)) => alignment.score > prev.score,
                     None => true,
