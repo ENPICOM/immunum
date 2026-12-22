@@ -1,0 +1,26 @@
+.github/workflows/validation.yml
+  h_acea35c6bbea0b 32-33
+benches/bench_comparison.py
+  h_acea35c6bbea0b 38,414-418,449,480,538,543-553,565-567
+fixtures/validation/anarci_antpack/README.md
+  h_acea35c6bbea0b 3-4
+fixtures/validation/imgt3d/README.md
+  h_acea35c6bbea0b 12
+pyproject.toml
+  h_acea35c6bbea0b 78,91-92,95
+scripts/generate_imgt3d_fixtures.py
+  h_acea35c6bbea0b 146-147
+uv.lock
+  h_acea35c6bbea0b 530,647-649,651-654,693,702-704,706-709,2012
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "74091b6736224bebdfe7dd10d23beb3522f73353",
+  "prompts": {},
+  "humans": {
+    "h_acea35c6bbea0b": {
+      "author": "Thijs <tpwmaas@gmail.com>"
+    }
+  }
+}
