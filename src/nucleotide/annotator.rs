@@ -199,7 +199,8 @@ impl Annotator {
     /// the best alignment's domain, then searches the bases before and after it the same way, but
     /// on that domain's strand only, each on its own, so every domain is the best alignment of the
     /// bases around it that no other domain holds. A part stops being searched once it is shorter
-    /// than three times [`MIN_SEQUENCE_LENGTH`] bases or its best alignment falls below the minimum
+    /// than three times [`MIN_SEQUENCE_LENGTH`] bases less 2, since repaired deletions let a domain
+    /// span fewer bases than three per codon, or once its best alignment falls below the minimum
     /// confidence. A domain of fewer than [`MIN_SEQUENCE_LENGTH`] residues found in a part is not
     /// reported, but the bases around it are searched.
     ///

@@ -2,8 +2,9 @@
 
 One CSV per chain (`IGH`, `IGK`, `IGL`, `TRA`, `TRB`, `TRG`, `TRD`) with the amino acid frequencies at each
 position of the IMGT unique numbering, and how often a germline has a homopolymer run there. `build.rs` turns
-them into the position-specific scoring matrices the aligner uses. The nucleotide aligner adds the cost of a
-frameshift repair at each position from the homopolymer runs when it loads them (`src/nucleotide/scoring.rs`).
+them into the position-specific scoring matrices the aligner uses. The nucleotide aligner uses the homopolymer
+runs to make a frameshift repair cheaper where germlines often have one, outside the CDRs, whose indels are cheap
+already (`src/nucleotide/scoring.rs`).
 
 ## Source
 

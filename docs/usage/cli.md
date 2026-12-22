@@ -163,7 +163,7 @@ A read must be 90 to 30,000 bases of A, C, G, T, U and N, upper or lower case; a
 
 ### number
 
-TSV has one row per numbered codon. The first six columns are as for amino acids, so `position` is still `$5` in awk; five columns follow `residue`:
+TSV has one row per numbered codon. The first six columns are as for amino acids, so `position` is still `$5` in awk; five columns follow `residue`. The column numbers below are without `--all-domains`, which inserts `domain` as column 2 and moves every later column one to the right, so `position` becomes `$6` and `frameshift` `$10`:
 
 | # | Column | Content |
 | --- | --- | --- |
@@ -200,7 +200,7 @@ $ immunum number -n -f jsonl reads.fasta | tail -1
 
 `segment` gives each region twice: its bases, then its amino acids. The bases are on `strand`, and the regions in order join back into the read on that strand. The bases before and after the domain aren't translated, so only the bases have a `prefix` and `postfix`.
 
-TSV columns, in order: `sequence_id`, `prefix`, `fr1` … `fr4`, `postfix` (bases), `fr1_aa` … `fr4_aa` (amino acids), `strand`, `error`, `error_kind`. JSON has `bases` and `amino_acids`, each an object of all nine regions (the amino acids' `prefix` and `postfix` are empty), then `strand`; an error record has them `null`.
+TSV columns, in order: `sequence_id`, then the bases: `prefix`, `fr1`, `cdr1`, `fr2`, `cdr2`, `fr3`, `cdr3`, `fr4`, `postfix`; then the amino acids: `fr1_aa`, `cdr1_aa`, `fr2_aa`, `cdr2_aa`, `fr3_aa`, `cdr3_aa`, `fr4_aa`; then `strand`, `error`, `error_kind`. JSON has `bases` and `amino_acids`, each an object of all nine regions (the amino acids' `prefix` and `postfix` are empty), then `strand`; an error record has them `null`.
 
 ```text
 $ immunum segment -n reads.fasta | cut -f1,8,16,18
@@ -213,7 +213,7 @@ heavy	AKGHDYVWGSYAYTRTIDY
 heavy_lost_base	AKGHDYVWGSYAYTRTIDY
 ```
 
-`--all-domains` works as for amino acids, inserting the `domain` column or field; every domain of a read is on the same strand.
+`--all-domains` works as for amino acids, inserting the `domain` column (column 2, so every later TSV column moves one to the right) or field; every domain of a read is on the same strand.
 
 ## Exit status
 

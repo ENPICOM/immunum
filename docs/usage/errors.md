@@ -19,7 +19,7 @@ Match on the code, not the message: messages are for people and can be reworded.
 | `invalid_min_confidence` | raised             | `min_confidence` outside `[0, 1]`                            |
 | `invalid_sequence`       | returned           | a sequence shorter than 30 or longer than 10,000 residues, or holding a non-letter |
 | `low_confidence`         | returned           | no alignment reaches `min_confidence` (see [Confidence](../concepts.md#confidence)) |
-| `domain_too_short`       | returned           | from `*_domains` only: the best alignment is confident but shorter than a domain (30 residues), and no other domain is found |
+| `domain_too_short`       | returned           | from `*_domains` only for amino acids, from every method for nucleotide reads: the best alignment is confident but shorter than a domain (30 residues), and no other domain is found |
 
 `number_domains` and `segment_domains` never return an empty list: a sequence without a domain, or
 an invalid one, gives a single result with the error set.
