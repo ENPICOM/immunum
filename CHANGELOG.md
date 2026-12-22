@@ -7,6 +7,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Highlights
+- **Nucleotide input (experimental):** DNA and RNA reads are numbered and segmented directly in
+  every interface: `--nucleotide` on the CLI, `NucleotideAnnotator` in Python and JavaScript, four
+  `*_nucleotide` Polars expressions and `immunum::nucleotide` in Rust. A read is translated as it
+  is aligned, on either strand, and a frameshift from a lost or extra base is repaired and
+  reported, so the read gets the positions its protein would get.
+
+### Added
+- Nucleotide input (experimental). A read is aligned codon by codon, both as given and as its
+  reverse complement, and each result says which `strand` (`forward` or `reverse`) its domain was
+  read on; `query_start`, `query_end` and the codon spans index the read on that strand. Every
+  domain of a read is on the same strand. Each result has the fields of an amino acid result,
+  plus `codon_spans` (each position's bases), `translated` (the domain's amino acids) and
+  `is_productive` (false when the domain has a repaired frameshift or a stop codon).
+- Frameshift repair: where the read lost or gained one or two bases, a codon spans 1, 2, 4 or 5
+  bases and the frame continues after it. Each repair is reported in `frameshifts` with its
+  position, its kind (`insertion` or `deletion`), its length in bases, and `imputed`: true when its
+  amino acid is a best guess rather than `X`. Repairs are preferred where germlines have runs of
+  identical bases, where sequencers most often lose or double a base, and each repair lowers the
+  confidence.
+- `segment` on a read gives each region twice, as bases and as amino acids, plus the strand. The
+  bases join back into the read on that strand; only they have a `prefix` and `postfix`, since the
+  bases around a domain aren't translated.
+- Two switches, both on by default: frameshift repair (`--no-repair` turns it off; every codon is
+  then three bases and frameshifts aren't detected) and aligning the reverse complement
+  (`--forward-only` turns it off).
+- A read must be 90 to 30,000 bases of A, C, G, T, U and N, in either case; a codon holding N
+  translates to `X`. Other IUPAC ambiguity codes make it `invalid_sequence`. A domain of fewer than
+  30 residues (codons) is `domain_too_short` from every method, not only the `*_domains` ones.
+- CLI: `--nucleotide` (`-n`) on `number` and `segment`, with `--no-repair` and `--forward-only`
+  (exit status 2 without `--nucleotide`). `number` TSV adds `codon_start`, `codon_end`,
+  `frameshift`, `strand` and `is_productive` after `residue`, so the first six columns are
+  unchanged; `segment` TSV has the regions' bases, then their amino acids as `fr1_aa` … `fr4_aa`,
+  then `strand`. JSON and JSONL records carry the same fields as Python results.
+- Python: `NucleotideAnnotator` with `number`, `number_domains`, `segment` and `segment_domains`,
+  and its `NucleotideNumberingResult` and `Frameshift`. Like `Annotator`, it is thread-safe and
+  picklable.
+- Polars: `number_nucleotide`, `number_domains_nucleotide`, `segment_nucleotide` and
+  `segment_domains_nucleotide`, which take `chains`, `scheme`, `min_confidence`,
+  `repair_frameshifts` and `reverse_complement`, or a prebuilt `NucleotideAnnotator` as
+  `annotator=`.
+- JavaScript: `NucleotideAnnotator`, with `repairFrameshifts` and `reverseComplement` as its
+  fourth and fifth constructor arguments, and its TypeScript declarations.
+- Rust: the `immunum::nucleotide` module: `Annotator` (`number`, `segment`, `number_domains`,
+  `segment_domains`, `domains`), `NumberingResult`, `Domain`, `Frameshift`, `FrameshiftKind` and
+  `Strand`. `io` gains `NucleotideNumberedRecord`, `NucleotideSegmentedRecord` and the
+  `OutputFormat::write_nucleotide_*` writers the CLI uses.
+- The consensus CSVs have a `homopolymer_run_freq` column, how often a germline has a run of 4 or
+  more identical bases at each position, from the IMGT/GENE-DB nucleotide sequences of the same
+  alleles; `scripts/generate_consensus.py` downloads those too. Amino acid scoring doesn't use it.
+- `NOTICE` names the studies and licences (CC BY 4.0, through OAS and ENA) of the real antibody
+  reads in the nucleotide tests. The published crate includes the tests' source, so it carries
+  `NOTICE` too.
+
+### Changed
+- The `domain_too_short` message names its unit: `domain length 28 residues is below minimum 30
+  residues` instead of `domain length 28 is below minimum 30`, in every interface. Match on
+  `error_kind`, which is unchanged.
+- Rust: the amino acid modules moved into `immunum::protein`. They are still re-exported as
+  `immunum::annotator`, `immunum::alignment` and `immunum::scoring`, so existing paths keep
+  working. `SegmentResult` is defined in `immunum::types` and re-exported from `annotator`.
+
+### Fixed
+- Documentation: the confidence examples on the Concepts page were out of date. Its heavy chain
+  numbers at 0.781, not 0.779, and an `X` at IMGT position 6 lowers that to 0.765, not from 0.773
+  to 0.756.
+
 ## [2.1.1] - 2026-12-14
 
 ### Fixed

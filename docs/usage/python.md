@@ -167,9 +167,8 @@ bases are accepted too, but a read holding any is copied to uppercase first, so 
 are a little faster.
 A read that can't be numbered gives a result with `error` and `error_kind` set, as with
 `Annotator`; from `segment` and `segment_domains`, both results have them and the strand is
-`None`. Like an `Annotator`, a `NucleotideAnnotator` can be shared between threads and pickled
-with its settings, so it works with thread and process pools (see
-[Batches, threads and processes](#batches-threads-and-processes)).
+`None`. Like an `Annotator`, a `NucleotideAnnotator` is thread-safe and picklable, so it works in
+a process pool (see [Batches, threads and processes](#batches-threads-and-processes)).
 
 ## Region boundaries
 
